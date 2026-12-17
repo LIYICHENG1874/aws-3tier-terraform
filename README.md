@@ -1,173 +1,67 @@
-# AWS 3-Tier Network Infrastructure via Terraform
+# OpsDesk ｜ AWS 上の社内向けインフラ作業依頼システム
 
-Terraform で AWS の標準 3 層構成（Web / App / DB）を自動構築する IaC プロジェクトです。  
-Public / Private / Isolated の境界分離と、Security Group による段階的制御（ALB → EC2 → RDS）を重視し、
-「安全に動く標準構成」を再現性高くデプロイできる状態を作成しました。
+社員が EBS の拡張や接続許可を申請し、運用担当者が対応状況を更新する検証用アプリです。**EC2 を入れ替えても同じ依頼を追跡できるか**をテーマに、Terraform でネットワーク、アプリの配布、データの永続化、監視を設計しました。このアプリは依頼の記録と進捗管理のみを行い、AWS リソースは変更しません。
 
----
+[PR のテスト結果](https://github.com/LIYICHENG1874/aws-3tier-terraform/pull/1/checks) · [Terraform 構成](main.tf) · [設計の変更点](docs/design-notes.md) · [AWS での検証と削除](docs/lab.md)
 
-## Key Highlights（特徴）
+| 項目 | 実装と確認方法 |
+|---|---|
+| 通信制御 | [SG 間の通信](modules/network/security.tf)を送信・受信の両側に展開。MySQL の送信許可漏れを [Terraform テスト](modules/network/tests/traffic.tftest.hcl)で検出 |
+| デプロイ | [GitHub Actions](.github/workflows/lab.yml) から OIDC で認証。JAR の SHA-256 を起動時に照合し、起動テンプレートの版を指定してローリング更新 |
+| 障害対応 | ALB のヘルスチェックを ASG に連携。CloudWatch にインスタンス別のログを集約し、正常台数の不足や 5xx を検知 |
+| データ整合性 | 状態変更と履歴を同じトランザクションで保存。権限違反、順序違反、二重更新、アプリ再起動後の読み出しを [API テスト](scripts/smoke.py)で確認 |
 
-- **責務分離を意識した3層設計**（Public / Private / Isolated）
-- **最小権限の通信制御**（SG 参照による段階的制御）
-- **実務を意識したIaC設計**（変数化・Outputs・機密情報分離）
-- **拡張前提の構成設計**（ALB + ASG、将来的なMulti-AZ対応）
+## 構成
 
----
-
-## Architecture（構成）
-
-![Architecture Diagram](docs/architecture.png)
-
-本構成は、クラウド移行初期フェーズや中小規模 Web システムで採用されやすい  
-標準的な 3 層アーキテクチャを想定しています。
-
----
-
-### Communication Flow（通信経路）
-
-| From      | To   | Port | Purpose |
-|:--------|:-----|:----:|:--------|
-| Internet  | ALB  | 80   | HTTP リクエスト受信 |
-| ALB       | EC2  | 80   | アプリケーション転送 |
-| EC2       | RDS  | 3306 | データベース接続 |
-| EC2       | NAT Gateway | 443 | OSアップデート等のアウトバウンド通信 |
-
-本構成では、上記以外の通信は Security Group により遮断されます。
-
-※ 外部公開が必要な ALB を除き、内部通信は Security Group 間参照により制御しています。
-
----
-
-### Layer Design（レイヤ設計）
-
-#### Public Layer
-- Application Load Balancer（ALB）を配置
-- 外部からの HTTP リクエストを受信
-- Public Subnet には EC2 を置かず、入口を ALB に集約
-
-#### Private Layer（Application）
-- EC2（Auto Scaling Group）を配置
-- パブリック IP を付与せず、インターネットからの直接アクセスを遮断
-- アウトバウンド通信は NAT Gateway 経由に限定
-
-#### Isolated Layer（Database）
-- Amazon RDS（MySQL）を配置
-- Internet Gateway / NAT Gateway へのルートを持たない完全隔離サブネット
-- ネットワークレベルで DB を保護し、攻撃対象領域を最小化
-
----
-
-## Target Use Case（想定ユースケース）
-
-- 中小規模 Web アプリケーション
-- 社内業務システム（B2B）
-- クラウド移行初期の標準構成（3層アーキテクチャ）
-
----
-
-## Tech Stack（技術スタック）
-
-- **Cloud**: AWS  
-- **IaC**: Terraform (v1.5.0+)  
-- **Compute**: EC2 / Auto Scaling Group  
-- **Load Balancer**: Application Load Balancer  
-- **Database**: Amazon RDS (MySQL 8.0)  
-- **OS**: Amazon Linux 2023  
-- **Security**: Security Group による段階的制御  
-
----
-
-## Resource Components（構成リソース）
-
-- **VPC**: `10.0.0.0/16`
-
-- **Subnets (Multi-AZ)**
-  - Public (2AZ): ALB 用
-  - Private (2AZ): EC2 用（NAT Gateway 経由でアウトバウンド可）
-  - Isolated DB (2AZ): RDS 用（アプリケーション層からのみアクセス許可）
-
-- **Compute**
-  - Launch Template + Auto Scaling Group（例: `t3.micro`）
-
-- **Database**
-  - Amazon RDS（MySQL）
-  - Isolated Subnet に配置し、EC2 からのみ接続可能
-  - ※ 検証用途のため RDS は Single-AZ 構成（本番では要件に応じ Multi-AZ を想定）
-
----
-
-## Design Notes（設計背景）
-
-設計判断の背景やトレードオフ（NAT / SG 設計 / Remote State 等）は  
-`docs/design-notes.md` にまとめています。
-
-特に意識した点：
-
-- **最小権限の通信制御**（ALB → EC2 → RDS のみ）
-- **ネットワーク境界の明確化**（Public / Private / Isolated）
-- **運用を見据えた IaC**（変数化・Outputs・機密情報の扱い）
-
----
-
-## Usage（使い方）
-
-> 事前に AWS 認証情報（AWS CLI / 環境変数など）の設定が必要です。  
-> `db_password` は実行時入力、または `terraform.tfvars` にて指定してください  
-> （機密情報のため Git 管理対象外）。
->  
-> ※ NAT Gateway / ALB / RDS を作成するため、AWS 利用料金が発生します。  
-> 検証後は `terraform destroy` を実行し、リソース削除を推奨します。
-
-```bash
-# リポジトリのクローン
-git clone https://github.com/LIYICHENG1874/aws-3tier-terraform.git
-cd aws-3tier-terraform
-
-# 初期化
-terraform init
-
-# 実行計画
-terraform plan
-
-# デプロイ
-terraform apply
-
-# 削除（後片付け）
-terraform destroy
-
+```mermaid
+flowchart TD
+  Browser["ブラウザ"] -->|HTTPS| CF["CloudFront"]
+  CF -->|OAC| Web["S3 静的サイト"]
+  CF -->|"/api/* ・ VPC Origin"| ALB
+  subgraph VPC["VPC ・ 東京リージョン ・ 2 AZ"]
+    ALB["内部 ALB"] -->|8080| ASG["EC2 Auto Scaling ・ Spring Boot"]
+    ASG -->|3306 TLS| DB["隔離サブネット ・ RDS MySQL"]
+    Init["DB 初期化 Lambda"] -->|3306 TLS| DB
+    ASG -->|外向き通信| NAT["NAT Gateway"]
+    Init --> NAT
+  end
+  NAT --> Secrets["Secrets Manager"]
+  NAT --> Assets["S3 バージョン別 JAR"]
+  ASG -.-> CW["CloudWatch Logs"]
+  ALB -.-> Alarm["CloudWatch Alarms"]
+  Alarm --> SNS["SNS"]
 ```
 
----
+- CloudFront の標準ドメインで HTTPS を終端し、VPC 内は HTTP を使用します。API はキャッシュせず、認証ヘッダーを転送します。内部 ALB と EC2 はプライベートサブネットに配置します。
+- デフォルトは EC2 1 台です。2 台での切り替え試験も選べます。NAT は 1 台、RDS は Single-AZ で、システム全体の AZ 障害耐性は検証範囲外です。
+- PR では AWS の認証情報を使いません。Terraform はモックで検証します。**実際の AWS 環境での構築、復旧時間、障害中のリクエスト成功率は未検証**です。
 
-## Scope（本プロジェクトの範囲）
+## 手元で試す
 
-本リポジトリは、  
-**「3層構成におけるネットワーク境界設計」および  
-「Terraform による再現性のある構築」** を主目的としています。
+Python 3 と Docker Compose v2 を使い、リポジトリのルートで次を実行します。AWS アカウントは不要です。
 
-VPC / Subnet 設計、Security Group による通信制御、  
-ALB / EC2 / RDS の基本構成、および Terraform による IaC 化を中心に構成しています。
+```sh
+python3 scripts/local_env.py
+docker compose up --build
+```
 
----
+Windows では `python3` の代わりに `py` も利用できます。[ローカル画面](http://127.0.0.1:8080/)を開き、生成された `.env` のパスワードを使います。ローカルでは Spring Boot が画面と API の両方を配信します。
 
-## Future Work（拡張案）
+1. `employee` と `EMPLOYEE_PASSWORD` でログインし、開発サーバーのディスク拡張を申請します。
+2. ログアウト後、`operator` と `OPERATOR_PASSWORD` でログインします。依頼を開いて「対応を開始」「対応を完了」の順に操作します。
+3. `employee` で再度ログインし、同じ番号の依頼に 3 件の履歴が残っていることを確認します。
 
-本構成をベースに、要件に応じて以下のような拡張が可能です。
+![CI の検証用データを表示した作業依頼一覧](docs/portal.png)
 
-- CloudWatch を用いた監視・ログ設計の追加  
-- ACM + ALB による HTTPS 化、および WAF によるセキュリティ強化  
-- GitHub Actions を用いた CI/CD パイプラインの構築  
-- S3 + DynamoDB を用いた Terraform Remote State の導入  
-- NAT Gateway の AZ 冗長化（可用性要件に応じて）  
-- コスト最適化および運用自動化の検討  
+終了時は `docker compose down` でデータを保持できます。初回に作成したアカウントのパスワードは DB にハッシュで保存されます。既存の DB を使う場合、同じ `.env` を手元に保管してください。
 
----
+## 検証の入り口
 
-## Related Repository（関連リポジトリ）
+| 内容 | ファイル |
+|---|---|
+| PR 検証と画面テスト | [Check](.github/workflows/check.yml) · [Playwright](scripts/browser_test.py) |
+| ネットワーク、データ、アプリ、配信、監視 | [5 つの Terraform モジュール](modules) |
+| アプリの起動とログ収集 | [EC2 起動スクリプト](modules/application/boot.sh.tftpl) |
+| API とデータモデル | [Java 17 / Spring Boot](backend/src/main/java/jp/opsdesk) · [MySQL 8.4](database/schema.sql) |
 
-EC2 / RDS 環境上でバックエンドワークロードの動作検証を行ったプロジェクトはこちらです：
-
-- **Backend Workload Verification（EC2 / RDS 動作検証）**  
-  <https://github.com/LIYICHENG1874/ec2-backend-verification>
-
+[旧構成](https://github.com/LIYICHENG1874/aws-3tier-terraform/tree/1b0d964e1dff0093ac1a39bbbfbf63dcdfd6610e)と[別環境の疎通検証](https://github.com/LIYICHENG1874/ec2-backend-verification)をもとに、検証用アプリを新たに実装しました。旧環境の state と互換性はありません。

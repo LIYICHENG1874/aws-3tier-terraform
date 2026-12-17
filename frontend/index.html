@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <title>OpsDesk · インフラ作業依頼</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+    <symbol id="logo" viewBox="0 0 36 36">
+      <path fill="#abb3ff" d="m2 10 16-9 16 9-16 9z"/>
+      <path fill="#7468ff" d="m2 14 14 8v13L2 27z"/>
+      <path fill="#50dfc6" d="m20 22 14-8v13l-14 8z"/>
+    </symbol>
+    <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
+    <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 7M20 4v7h-7"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  </svg>
+  <header>
+    <div class="bar">
+      <span class="brand"><svg aria-hidden="true"><use href="#logo"/></svg>OpsDesk</span>
+      <div id="identity" hidden><span id="who"></span><button id="logout" class="quiet">ログアウト</button></div>
+    </div>
+  </header>
+  <main>
+    <p id="message" role="alert" hidden></p>
+    <section id="welcome">
+      <div class="intro">
+        <div class="eyebrow">INFRASTRUCTURE OPERATIONS</div>
+        <h1>インフラ作業依頼</h1>
+        <p>申請から完了まで、依頼ごとに進捗を確認できます。</p>
+        <ol class="flow"><li>申請</li><li>対応中</li><li>完了</li></ol>
+      </div>
+      <form id="login">
+        <h2>ログイン</h2>
+        <label>ユーザー名<input name="username" autocomplete="username" maxlength="32" placeholder="ユーザー名を入力" required></label>
+        <label>パスワード<input name="password" type="password" autocomplete="current-password" maxlength="72" required></label>
+        <button class="primary">ログイン</button>
+        <small>検証用アカウントでログインしてください。</small>
+      </form>
+    </section>
+    <section id="dashboard" hidden>
+      <div class="heading">
+        <div><div class="eyebrow">SERVICE REQUESTS</div><h1>作業依頼一覧</h1></div>
+        <button id="create" class="primary"><svg><use href="#plus"/></svg>新規依頼</button>
+      </div>
+      <div class="panel">
+        <div class="toolbar">
+          <div id="filters" aria-label="ステータス"></div>
+          <div class="tools">
+            <label class="search"><svg><use href="#search"/></svg>
+              <input id="query" type="search" placeholder="依頼番号・件名で検索" aria-label="依頼を検索"></label>
+            <button id="reload" aria-label="一覧を更新" title="一覧を更新"><svg><use href="#refresh"/></svg></button>
+          </div>
+        </div>
+        <table>
+          <thead><tr><th>依頼番号</th><th>件名</th><th>環境</th><th>申請者</th><th>ステータス</th><th>更新日時 <small>JST</small></th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <p id="empty" hidden></p>
+        <div class="pager"><span id="total" role="status"></span>
+          <button id="previous" aria-label="前のページ">‹</button><button id="next" aria-label="次のページ">›</button>
+        </div>
+      </div>
+    </section>
+    <footer>OpsDesk <span>検証環境</span>この画面での申請による AWS リソースの変更はありません。</footer>
+  </main>
+  <dialog aria-labelledby="dialogTitle">
+    <div class="heading"><h2 id="dialogTitle"></h2><button id="dismiss" aria-label="閉じる"><svg><use href="#close"/></svg></button></div>
+    <p id="error" role="alert" hidden></p>
+    <form id="ticket">
+      <label>件名<input name="title" maxlength="120" required placeholder="例　開発サーバーの EBS 容量拡張"></label>
+      <div class="pair">
+        <label>作業種別<select name="category"></select></label>
+        <label>対象環境<select name="environment"><option>DEV</option><option>STG</option><option>PROD</option></select></label>
+      </div>
+      <label>依頼内容<textarea name="details" rows="6" maxlength="2000" required placeholder="対象、変更内容、理由を記入してください"></textarea></label>
+      <small>パスワードや個人情報は記入しないでください。</small>
+      <button class="primary">申請する</button>
+    </form>
+    <article id="detail"></article>
+  </dialog>
+</body>
+</html>

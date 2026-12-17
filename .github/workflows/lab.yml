@@ -1,0 +1,67 @@
+name: AWS lab (manual)
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: 'Plan, deploy the release, or delete the disposable lab'
+        type: choice
+        options: [plan, deploy, destroy]
+        required: true
+      capacity:
+        description: 'EC2 count (2 for recovery experiments)'
+        type: choice
+        options: ['1', '2']
+        required: true
+      digest:
+        description: 'Optional existing JAR SHA-256 for rollback (backend only)'
+        type: string
+      confirmation:
+        description: 'For a change, type DEPLOY opsdesk-lab or DESTROY opsdesk-lab'
+        type: string
+permissions: {}
+concurrency:
+  group: opsdesk-lab
+  cancel-in-progress: false
+jobs:
+  sandbox:
+    if: github.ref == 'refs/heads/main' && github.repository == 'LIYICHENG1874/aws-3tier-terraform'
+    runs-on: ubuntu-latest
+    environment: aws-lab
+    timeout-minutes: 55
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      AWS_REGION: ap-northeast-1
+      ACCOUNT: ${{ vars.LAB_ACCOUNT_ID }}
+      OPERATION: ${{ inputs.operation }}
+      CONFIRMATION: ${{ inputs.confirmation }}
+      CAPACITY: ${{ inputs.capacity }}
+      EXISTING_DIGEST: ${{ inputs.digest }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Check manual inputs before authentication
+        run: bash scripts/lab.sh check
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
+        with:
+          terraform_version: 1.13.5
+          terraform_wrapper: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        if: inputs.operation != 'destroy' && inputs.digest == ''
+        with:
+          distribution: temurin
+          java-version: '17'
+      - if: inputs.operation != 'destroy' && inputs.digest == ''
+        run: mvn -B -ntp -f backend/pom.xml verify
+      - if: inputs.operation != 'destroy'
+        run: python3 scripts/package_db.py
+      - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5
+        with:
+          role-to-assume: ${{ vars.LAB_ROLE_ARN }}
+          role-session-name: opsdesk-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+          allowed-account-ids: ${{ vars.LAB_ACCOUNT_ID }}
+      - name: Execute the selected operation
+        run: bash scripts/lab.sh run
