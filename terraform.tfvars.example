@@ -1,1 +1,6 @@
-db_password = "your_password"
+# Fresh lab only. Do not use the former local state or its db_password.
+account_id = "123456789012"
+region     = "ap-northeast-1"
+vpc_cidr   = "10.0.0.0/16"
+capacity   = 1
+# jar_sha256 comes from the staged artifact via TF_VAR_jar_sha256.

@@ -19,8 +19,19 @@ jobs:
           terraform_wrapper: false
       - run: terraform init -backend=false -input=false -lockfile=readonly
       - run: terraform validate
-      - run: terraform test
-      - run: terraform fmt -check -recursive -diff
+      - run: python3 scripts/package_db.py
+      - run: terraform test -no-color
+      - name: Verify state bootstrap and network contracts
+        run: |
+          cp .terraform.lock.hcl modules/network/
+          for root in bootstrap modules/network; do
+            terraform -chdir="$root" init -input=false -backend=false -lockfile=readonly
+            terraform -chdir="$root" validate
+          done
+          terraform -chdir=modules/network test -no-color
+      - if: always()
+        name: Formatting
+        run: terraform fmt -check -recursive -diff
 
   ticket-api:
     runs-on: ubuntu-latest
