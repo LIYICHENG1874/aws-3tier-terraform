@@ -136,7 +136,7 @@ state 共有・ロックの必要性は理解しています。
 
 - `terraform apply` により全リソースが正常に作成されたことを確認  
 - ALB Target Group のヘルスチェックおよびレスポンスを確認し、ALB → EC2 の疎通が成立していることを確認  
-- RDS のステータスおよび接続情報を確認し、EC2 → RDS 間の接続が成立していることを確認  
+- RDS のステータスと接続情報を確認。EC2 からの SQL 実行は別途検証が必要  
 - 想定外経路（Internet → EC2 直アクセス / 外部 → RDS）が Security Group により遮断されていることを確認  
 - Private Subnet からのアウトバウンド通信が NAT Gateway 経由で行われていることを確認
 
