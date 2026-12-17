@@ -1,0 +1,32 @@
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: opsdesk
+      MYSQL_USER: portal
+      MYSQL_PASSWORD: ${DB_PASSWORD:?run python3 scripts/local_env.py}
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    volumes:
+      - db-data:/var/lib/mysql
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/10-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h127.0.0.1 -uportal opsdesk -e 'SELECT 1 FROM tickets LIMIT 1'"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      DB_HOST: db
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?missing JWT_SECRET}
+      EMPLOYEE_PASSWORD: ${EMPLOYEE_PASSWORD:?missing employee password}
+      OPERATOR_PASSWORD: ${OPERATOR_PASSWORD:?missing operator password}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports: ["127.0.0.1:8080:8080"]
+volumes:
+  db-data:

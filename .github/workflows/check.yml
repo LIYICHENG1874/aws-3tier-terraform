@@ -17,8 +17,57 @@ jobs:
         with:
           terraform_version: 1.13.5
           terraform_wrapper: false
-      - run: terraform init -backend=false -input=false
-      - run: git diff -- .terraform.lock.hcl
+      - run: terraform init -backend=false -input=false -lockfile=readonly
       - run: terraform validate
       - run: terraform test
       - run: terraform fmt -check -recursive -diff
+
+  ticket-api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+          MYSQL_DATABASE: opsdesk
+          MYSQL_USER: portal
+          MYSQL_PASSWORD: ci-in-memory-only
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping -h127.0.0.1"
+          --health-interval=5s --health-timeout=3s --health-retries=30
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PASSWORD: ci-in-memory-only
+      EMPLOYEE_PASSWORD: employee-ci-only
+      OPERATOR_PASSWORD: operator-ci-only
+      JWT_SECRET: transient-key-for-this-test-run-only
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          java-version: '17'
+          distribution: temurin
+      - run: mvn -B -ntp -f backend/pom.xml verify
+      - name: Check permissions, transitions and persistence across a restart
+        shell: bash
+        run: |
+          MYSQL_PWD="$DB_PASSWORD" mysql -h127.0.0.1 -uportal opsdesk < database/schema.sql
+          start() {
+            java -jar backend/target/opsdesk.jar > /tmp/opsdesk.log 2>&1 &
+            pid=$!
+            curl -fsS --retry 25 --retry-connrefused --retry-delay 2 http://127.0.0.1:8080/api/health || {
+              tail -40 /tmp/opsdesk.log
+              return 1
+            }
+          }
+          start
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          python3 scripts/smoke.py http://127.0.0.1:8080
+          kill "$pid"
+          wait "$pid" || true
+          start
+          python3 scripts/smoke.py http://127.0.0.1:8080 --verify 1

@@ -1,14 +1,23 @@
-# Terraform
-.terraform/
+# Terraform and deployment inputs
+**/.terraform/
 *.tfstate
 *.tfstate.*
-crash.log
-
-# Sensitive files
 *.tfvars
 *.tfvars.json
-
-# OS / Editor
+*.tfbackend
+*.tfplan
+crash*.log
+.build/
+*.pem
+*.key
+# Local credentials and build output
+.env
+.env.*
+!.env.example
+backend/target/
+__pycache__/
+*.log
+*.class
 .DS_Store
-.vscode/
 .idea/
+.vscode/
