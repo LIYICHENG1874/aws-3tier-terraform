@@ -32,6 +32,6 @@ resource "aws_db_instance" "mysql" {
   skip_final_snapshot = true
 
   tags = {
-      Name = "${var.project_name}-mysql"
+    Name = "${var.project_name}-mysql"
   }
 }

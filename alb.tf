@@ -1,7 +1,7 @@
 resource "aws_lb" "alb" {
   name               = "demo-alb"
   load_balancer_type = "application"
-  subnets            = [
+  subnets = [
     aws_subnet.public_a.id,
     aws_subnet.public_c.id
   ]
