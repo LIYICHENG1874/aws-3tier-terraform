@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
         with:
           terraform_version: 1.13.5
           terraform_wrapper: false
@@ -51,6 +51,12 @@ jobs:
         with:
           java-version: '17'
           distribution: temurin
+      - name: Prepare headless browser
+        run: |
+          python3 -m pip install playwright==1.55.0
+          sudo apt-get update -qq
+          sudo apt-get install -y fonts-noto-cjk
+          node --check frontend/app.js
       - run: mvn -B -ntp -f backend/pom.xml verify
       - name: Check permissions, transitions and persistence across a restart
         shell: bash
@@ -71,3 +77,10 @@ jobs:
           wait "$pid" || true
           start
           python3 scripts/smoke.py http://127.0.0.1:8080 --verify 1
+          python3 scripts/browser_test.py
+      - name: Save the sample screen for review
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: portal-preview
+          path: portal.png
+          retention-days: 1
