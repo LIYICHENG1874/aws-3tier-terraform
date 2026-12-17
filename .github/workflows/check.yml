@@ -111,7 +111,12 @@ jobs:
         run: |
           python3 scripts/local_env.py
           docker compose up --build --detach
-          curl -fsS --retry 30 --retry-connrefused --retry-delay 2 http://127.0.0.1:8080/api/health
+          curl -fsS --retry 30 --retry-all-errors --retry-delay 2 --max-time 4 \
+            http://127.0.0.1:8080/api/health -o /tmp/ready.json || {
+              docker compose logs --tail 35 api
+              exit 1
+            }
+          jq -e '.status == "UP"' /tmp/ready.json
           set -a
           source .env
           set +a
