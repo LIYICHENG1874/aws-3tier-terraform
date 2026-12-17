@@ -106,10 +106,13 @@ async function reload() {
   render();
 }
 function replace(ticket) {
+  const exists = records.some(t => t.id === ticket.id);
   records = [ticket, ...records.filter(t => t.id !== ticket.id)];
-  filter = 'ALL';
-  page = 0;
-  $('query').value = '';
+  if (!exists) {
+    filter = 'ALL';
+    page = 0;
+    $('query').value = '';
+  }
   render();
 }
 function openPanel(title, create) {
