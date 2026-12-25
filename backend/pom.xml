@@ -11,9 +11,11 @@
   <artifactId>opsdesk</artifactId>
   <version>1.0.0</version>
   <properties>
+    <!-- ビルド時刻だけで JAR のハッシュが変わらないよう、出力のタイムスタンプを固定する。 -->
     <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
     <java.version>17</java.version>
   </properties>
+  <!-- API、JWT の検証、入力チェック、MySQL への接続に使うライブラリをまとめる。 -->
   <dependencies>
     <dependency>
       <groupId>org.springframework.boot</groupId>
@@ -43,9 +45,11 @@
     </dependency>
   </dependencies>
   <build>
+    <!-- Dockerfile と scripts/lab.sh は、ここで決めた opsdesk.jar という名前を使う。 -->
     <finalName>opsdesk</finalName>
     <resources>
       <resource><directory>src/main/resources</directory></resource>
+      <!-- ローカルでは Spring Boot から画面も配信できるように、frontend を JAR に含める。 -->
       <resource><directory>../frontend</directory><targetPath>static</targetPath></resource>
     </resources>
     <plugins>

@@ -1,4 +1,4 @@
-# Terraform and deployment inputs
+# state や実際の入力値は環境ごとに管理する。プロバイダーのロックファイルは Git に残す。
 **/.terraform/
 *.tfstate
 *.tfstate.*
@@ -10,7 +10,7 @@ crash*.log
 .build/
 *.pem
 *.key
-# Local credentials and build output
+# ローカルの認証情報とビルド結果を除外し、設定例の .env.example は共有できるようにする。
 .env
 .env.*
 !.env.example

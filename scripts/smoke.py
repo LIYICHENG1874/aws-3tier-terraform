@@ -7,6 +7,7 @@ import uuid
 from urllib import request, error, parse
 
 
+# 認証情報を付けたリクエストが別の URL に自動転送されるのを防ぐ。
 class NoRedirect(request.HTTPRedirectHandler):
     def redirect_request(self, *args):
         return None
@@ -28,6 +29,7 @@ def main():
             "Use TLS outside localhost")
     opener = request.build_opener(NoRedirect)
 
+    # 拒否されるべき操作もテストするため、呼び出しごとに期待する HTTP ステータスを指定する。
     def api(path, token=None, method="GET", body=None, expected=200):
         headers = {"Content-Type": "application/json"}
         if token:
@@ -48,11 +50,13 @@ def main():
         })["token"]
 
     start = time.monotonic()
+    # アプリの応答を確認した後、未認証のアクセスと無効なトークンが拒否されるか試す。
     health = api("health")
     require(health["status"] == "UP", "health failed")
     api("tickets", expected=401)
     api("tickets", "invalid", expected=401)
     employee = login("employee")
+    # --verify では新規登録せず、再起動や移行の前に完了した依頼と履歴を読み直す。
     if args.verify:
         previous = api(f"tickets/{args.verify}", employee)
         require(previous["ticket"]["title"].startswith("Smoke ") and
@@ -63,18 +67,21 @@ def main():
     operator = login("operator")
     title = "Smoke " + uuid.uuid4().hex
     body = dict(title=title, category="EBS", environment="DEV", details="20 GiB → 40 GiB")
+    # 入力エラーは 400、権限不足は 403、正常な登録は 201 を期待する。
     api("tickets", employee, "POST", dict(body, title="   "), 400)
     api("tickets", operator, "POST", body, 403)
     ticket = api("tickets", employee, "POST", body, 201)["ticket"]
     key = ticket["id"]
     require(ticket["status"] == "OPEN", "wrong initial status")
     require(any(t["id"] == key and t["title"] == title for t in api("tickets", employee)), "missing ticket")
+    # 状態変更は運用担当者だけに許可する。手順の飛ばしや重複は 409 になることを確認する。
     path = f"tickets/{key}/status"
     api(path, employee, "PATCH", {"status": "WORKING"}, 403)
     api(path, operator, "PATCH", {"status": "DONE"}, 409)
     api(path, operator, "PATCH", {"status": "WORKING"})
     api(path, operator, "PATCH", {"status": "WORKING"}, 409)
     api(path, operator, "PATCH", {"status": "DONE"})
+    # 最後に社員として読み直し、対応の順番と各操作の担当者まで照合する。
     detail = api(f"tickets/{key}", employee)
     require(detail["details"] == body["details"], "details mismatch")
     require([(e["status"], e["actor"]) for e in detail["history"]] ==

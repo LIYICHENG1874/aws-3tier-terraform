@@ -1,4 +1,5 @@
 name: Check
+# PR で変更を確認し、main への反映後も同じ検査を実行する。
 on:
   pull_request:
   push:
@@ -6,6 +7,7 @@ on:
 permissions:
   contents: read
 jobs:
+  # AWS にリソースを作らず、構文や設定の整合性を確認し、モックでテストする。
   terraform:
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -17,10 +19,13 @@ jobs:
         with:
           terraform_version: 1.13.5
           terraform_wrapper: false
+      # S3 の state には接続せず、ロックファイルに記録したプロバイダーを使う。
       - run: terraform init -backend=false -input=false -lockfile=readonly
       - run: terraform validate
+      # モックでも初期化用 ZIP の存在は検査するため、テスト前に作成する。
       - run: python3 scripts/package_db.py
       - run: terraform test -no-color
+      # bootstrap と network は個別に初期化する。network 単体のテストもここで実行する。
       - name: Verify state bootstrap and network contracts
         run: |
           cp .terraform.lock.hcl modules/network/
@@ -29,10 +34,12 @@ jobs:
             terraform -chdir="$root" validate
           done
           terraform -chdir=modules/network test -no-color
+      # 前のステップが失敗した場合も、書式の差分を表示する。
       - if: always()
         name: Formatting
         run: terraform fmt -check -recursive -diff
 
+  # 一時的な MySQL と Java を直接起動し、DB 権限、API、ブラウザ操作を検証する。
   ticket-api:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -67,6 +74,7 @@ jobs:
           sudo apt-get install -y fonts-noto-cjk
           node --check frontend/app.js
       - run: mvn -B -ntp -f backend/pom.xml verify
+      # アプリだけを再起動し、最初に登録した依頼を同じ DB から読み直す。
       - name: Check permissions, transitions and persistence across a restart
         shell: bash
         run: |
@@ -94,6 +102,7 @@ jobs:
           path: portal.png
           retention-days: 1
 
+  # README と同じ手順でコンテナを起動し、別の検証環境で DB の移行も試す。
   compose:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -101,6 +110,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+      # 構文と入力チェックだけを実行する。lab.sh のデプロイ処理には進まない。
       - name: Check the deployment guard and shell syntax offline
         run: |
           bash -n modules/application/boot.sh.tftpl
@@ -122,5 +132,6 @@ jobs:
           python3 scripts/smoke.py http://127.0.0.1:8080
       - name: Rehearse MySQL migration and verify the API on a fresh database
         run: python3 scripts/migration_test.py
+      # このジョブの検証用ボリュームも削除する。手元でデータを残す場合は -v を付けない。
       - if: always()
         run: docker compose down -v

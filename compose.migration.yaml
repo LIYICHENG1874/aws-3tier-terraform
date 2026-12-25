@@ -1,5 +1,6 @@
-# Overlay used only by scripts/migration_test.py with a unique project name.
+# scripts/migration_test.py が移行テスト専用のプロジェクトで compose.yaml に重ねる設定。
 services:
+  # 移行元と同じ MySQL 設定を使い、データは移行先専用のボリュームに保存する。
   target:
     extends:
       file: compose.yaml
@@ -7,8 +8,10 @@ services:
     volumes:
       - target-data:/var/lib/mysql
   api:
+    # 移行の前後で接続先を db から target に切り替える。
     environment:
       DB_HOST: ${MIGRATION_DB_HOST:?use scripts/migration_test.py}
+    # 通常の 8080 番と競合しないよう、ホスト側のポートは Docker に割り当てさせる。
     ports: !override
       - target: 8080
         host_ip: 127.0.0.1

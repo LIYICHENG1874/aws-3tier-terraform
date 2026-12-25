@@ -1,3 +1,4 @@
+# AWS の代わりにモックを使い、常に同じ 2 つの AZ で構成を検証する。
 mock_provider "aws" {
   mock_data "aws_availability_zones" {
     defaults = {
@@ -12,6 +13,7 @@ variables {
   jar_sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 }
 
+# 既定の台数が 1 台で、指定した JAR のハッシュが出力に渡ることを確認する。
 run "single_instance" {
   command = plan
   assert {
@@ -20,6 +22,7 @@ run "single_instance" {
   }
 }
 
+# 台数と VPC のアドレス範囲を変えても計画を作成できるか試す。
 run "two_instances" {
   command = plan
   variables {
@@ -28,6 +31,7 @@ run "two_instances" {
   }
 }
 
+# 範囲外の台数が入力チェックで拒否されれば、このテストは成功する。
 run "reject_excess_capacity" {
   command = plan
   variables {
