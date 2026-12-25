@@ -19,11 +19,9 @@ flowchart TD
 
 画面は S3 から配信し、申請は EC2 上の API で処理します。依頼と履歴は RDS に保存する構成にして、アプリを入れ替えてもデータを引き継げるようにしました。[main.tf](main.tf) から各モジュールをたどれます。
 
-### セキュリティグループを見直した例
+### 通信の設定
 
-[以前の設定](https://github.com/LIYICHENG1874/aws-3tier-terraform/blob/1b0d964e1dff0093ac1a39bbbfbf63dcdfd6610e/security_groups.tf)では、RDS 側で TCP 3306 の受信を許可していましたが、EC2 側で送信できるのは TCP 443 だけでした。これでは EC2 から MySQL に接続できません。
-
-片方の設定漏れを防ぐため、[通信元・宛先・ポート](modules/network/security.tf)を 1 か所にまとめ、同じ定義から送信と受信のルールを作るようにしました。[Terraform のテスト](modules/network/tests/traffic.tftest.hcl)で両方の設定を確認できます。
+ALB、EC2、RDS の間は、必要なポートだけを許可しています。[通信元・宛先・ポート](modules/network/security.tf)を 1 か所で定義し、送信と受信の両方のルールを作成します。
 
 ## 実際に試したこと
 

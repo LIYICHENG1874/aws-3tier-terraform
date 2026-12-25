@@ -19,7 +19,8 @@ provider "aws" {
   allowed_account_ids = [var.account_id]
 }
 
-# Deliberately separate local state. Destroying the application cannot erase its state store.
+# アプリ環境を削除しても state 保存用の S3 バケットが残るよう、
+# bootstrap の state はローカルで別に管理する。
 resource "aws_s3_bucket" "private" {
   for_each = toset(["state", "releases"])
   bucket   = "opsdesk-${each.key}-${var.account_id}-${var.region}"

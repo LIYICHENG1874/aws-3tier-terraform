@@ -7,6 +7,8 @@ variable "db_sg" { type = string }
 variable "init_sg" { type = string }
 variable "bundle" { type = string }
 
+# --- RDS ---
+
 # RDS の配置先を、外部へのデフォルトルートがない DB 用サブネットに限定する。
 resource "aws_db_subnet_group" "db" {
   name       = var.name
@@ -34,6 +36,8 @@ resource "aws_db_instance" "mysql" {
   copy_tags_to_snapshot       = true
 }
 
+# --- Secrets Manager ---
+
 # Terraform では保存先だけを作る。パスワードと JWT 署名鍵は初回に Lambda が生成する。
 resource "aws_secretsmanager_secret" "runtime" {
   name_prefix             = "${var.name}-runtime-"
@@ -43,6 +47,8 @@ resource "aws_secretsmanager_secret" "runtime" {
 locals {
   master = aws_db_instance.mysql.master_user_secret[0].secret_arn
 }
+
+# --- 初期化用LambdaのIAM ---
 
 resource "aws_iam_role" "init" {
   name_prefix = "${var.name}-init-"
@@ -78,6 +84,8 @@ resource "aws_iam_role_policy" "secrets" {
     ]
   })
 }
+
+# --- 初期化用Lambda ---
 
 resource "aws_cloudwatch_log_group" "init" {
   name              = "/aws/lambda/${var.name}-init"

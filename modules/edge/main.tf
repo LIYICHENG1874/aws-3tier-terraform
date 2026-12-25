@@ -5,6 +5,8 @@ variable "alb_arn" { type = string }
 variable "alb_dns" { type = string }
 variable "frontend" { type = string }
 
+# --- S3 ---
+
 resource "aws_s3_bucket" "site" {
   bucket_prefix = "${var.name}-ui-"
 }
@@ -32,6 +34,8 @@ resource "aws_s3_object" "site" {
   content_type  = each.value
   cache_control = "no-cache"
 }
+
+# --- CloudFront ---
 
 # OAC で CloudFront から S3 へのリクエストに署名する。
 resource "aws_cloudfront_origin_access_control" "site" {
