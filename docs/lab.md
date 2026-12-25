@@ -47,21 +47,28 @@ terraform -chdir=bootstrap apply bootstrap.tfplan
 
 `bootstrap/terraform.tfstate` は手元で安全に保管します。アプリ用の state は S3 の `opsdesk/lab.tfstate` です。S3 バージョニング、暗号化、ネイティブロックを使用します。別の検証環境と共有しないでください。
 
-## GitHub からの手動実行
+## 手元からの実行
 
-- 既定ブランチに [lab.yml](../.github/workflows/lab.yml) が入ってから利用できます。対象はこのリポジトリの `main` だけです。
-- GitHub Environment `aws-lab` にデプロイブランチ制限を設け、`main` のみ許可します。レビュー担当者がいる場合は承認ルールを設定します。環境変数として `LAB_ACCOUNT_ID` と `LAB_ROLE_ARN` を登録します。
-- AWS 側で GitHub の OIDC プロバイダーと専用ロールを用意します。[信頼ポリシー例](../bootstrap/oidc-trust.json.example)の `ACCOUNT_ID` を置換し、[GitHub の説明](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws)で `sub` の形式を確認してください。ID を含む形式の場合はリポジトリの実際の値に合わせます。長期アクセスキーは使用しません。
-- 信頼ポリシーとは別に権限ポリシーが必要です。対象は上記バケット、VPC、EC2、ELB、Auto Scaling、RDS、CloudFront、静的サイト用 S3、Lambda、Secrets Manager の管理、Logs、CloudWatch、SNS と検証用 IAM ロールです。作成可能なロールと `iam:PassRole` は実行用ロールに絞ります。アプリのパスワード取得権限をデプロイロールに与える必要はありません。初回はサービスリンクロールの作成権限も確認します。
-- [AWS lab (manual)](../.github/workflows/lab.yml) を実行します。通常は `capacity=1` を指定し、`digest` は空欄にします。同じ commit の plan を確認してから deploy を実行します。deploy 時には再度 plan を作り、その実行内で保存した計画を適用します。
+リポジトリのルートで、上の手順と同じ Bash セッションを使います。JDK 17、Maven、Python 3.10 以上と pip、sha256sum、curl も必要です。AWS の認証には一時認証情報を使い、実行先が検証用アカウントであることを確認します。
 
-| operation | confirmation | 動作 |
-|---|---|---|
-| `plan` | 空欄 | 変更対象と操作の一覧を表示。リソースの作成・適用なし |
-| `deploy` | `DEPLOY opsdesk-lab` | JAR を S3 に保存し、AWS 構成の反映とヘルスチェックを実施 |
-| `destroy` | `DESTROY opsdesk-lab` | アプリ用 state 配下のリソースを削除。`digest` は空欄 |
+```bash
+export ACCOUNT="${TF_VAR_account_id:?確認済みのアカウント ID が必要です}"
+export CAPACITY=1 EXISTING_DIGEST='' CONFIRMATION='' OPERATION=plan
+bash scripts/lab.sh check
+mvn -B -ntp -f backend/pom.xml verify
+python3 scripts/package_db.py
+bash scripts/lab.sh run
+```
 
-初期化 Lambda がテーブルとアプリ専用ユーザーを作成します。EC2 はマスターパスワードを取得せず、アプリ用シークレットを起動時に読み取ります。DB スキーマは新規作成向けで、既存テーブルの変更には別途マイグレーションが必要です。JAR のみ戻す場合は旧リリースの SHA-256 を `digest` に指定します。DB、静的画面、Terraform コードは元に戻りません。
+`check` は入力値だけを確認します。`plan` では作成・変更・削除の対象を確認します。ビルドや計画に失敗した場合はここで止めます。
+
+次のコマンドは料金が発生するリソースを作成します。計画を確認したら、コードと成果物を変更せずに実行します。スクリプトは再度 plan を作成し、その計画を適用してヘルスチェックを行います。
+
+```bash
+OPERATION=deploy CONFIRMATION='DEPLOY opsdesk-lab' bash scripts/lab.sh run
+```
+
+初期化 Lambda がテーブルとアプリ専用ユーザーを作成します。EC2 はマスターパスワードを取得せず、アプリ用シークレットを起動時に読み取ります。DB スキーマは新規作成向けで、既存テーブルの変更には別途マイグレーションが必要です。JAR のみ戻す場合は旧リリースの SHA-256 を 環境変数 `EXISTING_DIGEST` に指定します。DB、静的画面、Terraform コードは元に戻りません。
 
 ## 疎通確認と復旧テスト
 
@@ -81,14 +88,20 @@ secret=$(terraform output -raw runtime_secret_arn)
 )
 ```
 
-1. `capacity=1` の状態で依頼 ID とリリースを記録し、以下の交換試験を行います。その後、同じリリースを `capacity=2` で再デプロイし、異なる AZ の 2 台が Healthy になったら同じ試験を繰り返します。
+1. `CAPACITY=1` の状態で依頼 ID とリリースを記録し、以下の交換試験を行います。その後、同じリリースを `CAPACITY=2` で再デプロイし、異なる AZ の 2 台が Healthy になったら同じ試験を繰り返します。
 2. 交換前から復旧後まで一定間隔で同じ依頼の読み出しを試し、時刻と成否を記録します。検証対象の ASG に限り、1 台のインスタンスを異常とマークします。希望台数を減らさず、ASG のアクティビティ、ALB の HealthyHostCount、新しいインスタンスのログも確認します。この操作はインスタンス交換の試験です。プロセス障害を ALB が検出する試験は別に行います。
 3. 上の括弧内の最後の行を `python3 scripts/smoke.py "$base" --verify 依頼ID` に差し替えて実行します。旧 ID と履歴 3 件を確認します。復旧時間とリクエスト失敗数は実測した値のみ記録します。
-4. 異常時は CloudWatch Logs の `/opsdesk/opsdesk-lab/app` で起動ログとアプリログを確認します。アラームは SNS トピックに送信します。メール通知が必要な場合は購読の追加と承認が別途必要です。
+4. 異常時は CloudWatch Logs の `/opsdesk/opsdesk-lab/app` で、`{instance_id}/boot`（起動ログ）と `{instance_id}/app`（アプリログ）を確認します。CloudWatch Agent の起動前に処理が止まると、ログが届かないことがあります。その場合は EC2 のシステムログも確認します。アラームは SNS トピックに送信します。メール通知が必要な場合は購読の追加と承認が別途必要です。
 
 ## 費用と後片付け
+
+検証記録を保存し、削除対象のアカウントと state を確認してから、同じシェルでアプリ環境を削除します。DB のデータも削除されます。
+
+```bash
+OPERATION=destroy CONFIRMATION='DESTROY opsdesk-lab' EXISTING_DIGEST='' bash scripts/lab.sh run
+```
 
 - NAT Gateway、ALB、EC2、RDS、パブリック IPv4 はアクセスがなくても費用が発生し得ます。ほかにシークレット、ログ、アラーム、ストレージ、転送量などを確認します。料金は [AWS Pricing Calculator](https://calculator.aws/) で東京リージョンと稼働時間を指定して確認します。
 - **失敗・中断・タイムアウト時もリソースは残り得ます。** 終了後は `destroy` を実行し、各サービスと state を確認します。実験用 DB は最終スナップショットなし、アプリシークレットは復旧猶予なしで削除します。必要な検証記録は事前に保存します。
 - 初回デプロイの途中で失敗した場合も、同じアカウントと state で片付けます。CloudFront や VPC 内のネットワークインターフェイスの削除には時間がかかることがあります。失敗時は残存リソースを確認してから再試行します。
-- 別管理の state、過去バージョン、配布済み JAR、ロール、OIDC 設定は残ります。再利用しない場合に限り、アプリの削除完了とバックアップを確認し、対象バケットの全バージョン・削除マーカーを含む中身を確認して空にした後、`terraform -chdir=bootstrap destroy` を実行します。共有の OIDC プロバイダーは削除しないでください。
+- 別管理の state、過去バージョン、配布済み JARは残ります。再利用しない場合に限り、アプリの削除完了とバックアップを確認し、対象バケットの全バージョン・削除マーカーを含む中身を確認して空にした後、`terraform -chdir=bootstrap destroy` を実行します。

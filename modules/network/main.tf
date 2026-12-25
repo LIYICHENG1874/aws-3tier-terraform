@@ -11,15 +11,17 @@ resource "aws_vpc" "main" {
 }
 
 locals {
-  # Keep the original /24 layout. Keys stay stable when AZ data is unknown during plan.
+  # List the six /24 subnets explicitly so each AZ and network number is visible.
   slots = { a = 0, b = 1 }
-  subnets = merge([for layer, offset in { public = 1, private = 11, db = 21 } : {
-    for slot, i in local.slots : "${layer}-${slot}" => {
-      layer = layer
-      az    = var.azs[i]
-      cidr  = cidrsubnet(var.cidr, 8, offset + i)
-    }
-  }]...)
+
+  subnets = {
+    public-a  = { layer = "public", az = var.azs[0], cidr = cidrsubnet(var.cidr, 8, 1) }
+    public-b  = { layer = "public", az = var.azs[1], cidr = cidrsubnet(var.cidr, 8, 2) }
+    private-a = { layer = "private", az = var.azs[0], cidr = cidrsubnet(var.cidr, 8, 11) }
+    private-b = { layer = "private", az = var.azs[1], cidr = cidrsubnet(var.cidr, 8, 12) }
+    db-a      = { layer = "db", az = var.azs[0], cidr = cidrsubnet(var.cidr, 8, 21) }
+    db-b      = { layer = "db", az = var.azs[1], cidr = cidrsubnet(var.cidr, 8, 22) }
+  }
 }
 
 resource "aws_subnet" "tier" {
