@@ -13,6 +13,8 @@ variable "digest" { type = string }
 variable "secret" { type = string }
 variable "db_host" { type = string }
 
+# --- ALB ---
+
 # CloudFront から VPC 内で接続できるので、ALB はインターネットに公開しない。
 resource "aws_lb" "app" {
   name                       = var.name
@@ -51,11 +53,15 @@ resource "aws_lb_listener" "app" {
   }
 }
 
+# --- CloudWatch Logs ---
+
 # EC2 の交換後も調査できるよう、起動ログとアプリログをここに集める。
 resource "aws_cloudwatch_log_group" "app" {
   name              = "/opsdesk/${var.name}/app"
   retention_in_days = 7
 }
+
+# --- IAM ---
 
 resource "aws_iam_role" "app" {
   name_prefix = "${var.name}-app-"
@@ -97,6 +103,8 @@ resource "aws_iam_role_policy" "app" {
   })
 }
 
+# --- 起動テンプレート ---
+
 # 交換後の EC2 でも同じ手順で起動できるよう、AMI と起動スクリプトをまとめる。
 resource "aws_launch_template" "app" {
   name_prefix            = "${var.name}-"
@@ -130,6 +138,8 @@ resource "aws_launch_template" "app" {
     logs     = aws_cloudwatch_log_group.app.name
   }))
 }
+
+# --- Auto Scaling ---
 
 # ALB のヘルスチェック結果をもとに、異常な EC2 を自動で入れ替える。
 resource "aws_autoscaling_group" "app" {

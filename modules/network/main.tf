@@ -5,6 +5,8 @@ variable "cidr" { type = string }
 variable "azs" { type = list(string) }
 variable "cloudfront_prefix_id" { type = string }
 
+# --- VPC ---
+
 # RDS のエンドポイントの名前解決に VPC の DNS を使う。
 resource "aws_vpc" "main" {
   cidr_block           = var.cidr
@@ -13,10 +15,9 @@ resource "aws_vpc" "main" {
   tags                 = { Name = var.name }
 }
 
-locals {
-  # a と b は AZ 名の末尾ではなく、入力リストの 1 番目と 2 番目を指す。
-  slots = { a = 0, b = 1 }
+# --- サブネット ---
 
+locals {
   # /16 を /24 に分割する。例えば 10.0.0.0/16 の場合、db-b は 10.0.22.0/24 になる。
   subnets = {
     public-a  = { layer = "public", az = var.azs[0], cidr = cidrsubnet(var.cidr, 8, 1) }
@@ -37,6 +38,8 @@ resource "aws_subnet" "tier" {
   tags                    = { Name = "${var.name}-${each.key}" }
 }
 
+# --- Internet Gateway・NAT Gateway ---
+
 resource "aws_internet_gateway" "main" {
   vpc_id = aws_vpc.main.id
 }
@@ -51,6 +54,8 @@ resource "aws_nat_gateway" "main" {
   subnet_id     = aws_subnet.tier["public-a"].id
   depends_on    = [aws_internet_gateway.main]
 }
+
+# --- ルートテーブル ---
 
 # 同じ用途のサブネットでルートテーブルを共有する。DB 用にはデフォルトルートを設けない。
 resource "aws_route_table" "tier" {
@@ -82,7 +87,7 @@ resource "aws_route" "outbound" {
 output "vpc_id" { value = aws_vpc.main.id }
 # EC2 の起動や DB の初期化に必要な経路とセキュリティグループのルールがそろうまで待つ。
 output "private_ids" {
-  value = [for slot in keys(local.slots) : aws_subnet.tier["private-${slot}"].id]
+  value = [aws_subnet.tier["private-a"].id, aws_subnet.tier["private-b"].id]
   depends_on = [
     aws_route_table_association.tier, aws_route.internet, aws_route.outbound,
     aws_vpc_security_group_ingress_rule.internal, aws_vpc_security_group_egress_rule.internal,
@@ -90,6 +95,6 @@ output "private_ids" {
   ]
 }
 output "db_ids" {
-  value = [for slot in keys(local.slots) : aws_subnet.tier["db-${slot}"].id]
+  value = [aws_subnet.tier["db-a"].id, aws_subnet.tier["db-b"].id]
 }
 output "sg" { value = { for k, group in aws_security_group.service : k => group.id } }
