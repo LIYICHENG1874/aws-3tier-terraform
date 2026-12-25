@@ -1,3 +1,5 @@
+# 内部 ALB で API リクエストを EC2 に振り分け、Auto Scaling で必要な台数を維持する。
+
 variable "name" { type = string }
 variable "region" { type = string }
 variable "ami" { type = string }
@@ -11,6 +13,7 @@ variable "digest" { type = string }
 variable "secret" { type = string }
 variable "db_host" { type = string }
 
+# CloudFront から VPC 内で接続できるので、ALB はインターネットに公開しない。
 resource "aws_lb" "app" {
   name                       = var.name
   internal                   = true
@@ -20,12 +23,14 @@ resource "aws_lb" "app" {
   drop_invalid_header_fields = true
 }
 
+# ALB が 80 番で受けたリクエストを EC2 上の Spring Boot（8080 番）に転送する。
 resource "aws_lb_target_group" "app" {
   name                 = var.name
   vpc_id               = var.vpc_id
   protocol             = "HTTP"
   port                 = 8080
   deregistration_delay = 30
+  # DB 障害で全台が交換対象にならないよう、アプリの応答だけを確認する。
   health_check {
     path                = "/api/health"
     matcher             = "200"
@@ -46,6 +51,7 @@ resource "aws_lb_listener" "app" {
   }
 }
 
+# EC2 の交換後も調査できるよう、起動ログとアプリログをここに集める。
 resource "aws_cloudwatch_log_group" "app" {
   name              = "/opsdesk/${var.name}/app"
   retention_in_days = 7
@@ -66,6 +72,7 @@ resource "aws_iam_instance_profile" "app" {
   role        = aws_iam_role.app.name
 }
 
+# EC2 にはアプリ用シークレットと JAR の読み取り、ログの送信に必要な権限を付与する。
 resource "aws_iam_role_policy" "app" {
   role = aws_iam_role.app.id
   policy = jsonencode({
@@ -90,6 +97,7 @@ resource "aws_iam_role_policy" "app" {
   })
 }
 
+# 交換後の EC2 でも同じ手順で起動できるよう、AMI と起動スクリプトをまとめる。
 resource "aws_launch_template" "app" {
   name_prefix            = "${var.name}-"
   image_id               = var.ami
@@ -112,6 +120,7 @@ resource "aws_launch_template" "app" {
       delete_on_termination = true
     }
   }
+  # 起動時に S3 から JAR を取得し、SHA-256 が一致したらアプリを起動する。
   user_data = base64encode(templatefile("${path.module}/boot.sh.tftpl", {
     region   = var.region
     digest   = var.digest
@@ -122,6 +131,7 @@ resource "aws_launch_template" "app" {
   }))
 }
 
+# ALB のヘルスチェック結果をもとに、異常な EC2 を自動で入れ替える。
 resource "aws_autoscaling_group" "app" {
   name                      = var.name
   min_size                  = var.capacity
@@ -138,6 +148,7 @@ resource "aws_autoscaling_group" "app" {
     id      = aws_launch_template.app.id
     version = tostring(aws_launch_template.app.latest_version)
   }
+  # 更新中も希望台数を維持できるよう、新しい EC2 を先に起動する。
   instance_refresh {
     strategy = "Rolling"
     preferences {

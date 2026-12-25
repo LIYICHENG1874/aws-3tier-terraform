@@ -1,8 +1,11 @@
+# VPC 内の通信経路を用途別に分ける。接続先とポートの制御は security.tf で行う。
+
 variable "name" { type = string }
 variable "cidr" { type = string }
 variable "azs" { type = list(string) }
 variable "cloudfront_prefix_id" { type = string }
 
+# RDS のエンドポイントの名前解決に VPC の DNS を使う。
 resource "aws_vpc" "main" {
   cidr_block           = var.cidr
   enable_dns_support   = true
@@ -11,9 +14,10 @@ resource "aws_vpc" "main" {
 }
 
 locals {
-  # List the six /24 subnets explicitly so each AZ and network number is visible.
+  # a と b は AZ 名の末尾ではなく、入力リストの 1 番目と 2 番目を指す。
   slots = { a = 0, b = 1 }
 
+  # /16 を /24 に分割する。例えば 10.0.0.0/16 の場合、db-b は 10.0.22.0/24 になる。
   subnets = {
     public-a  = { layer = "public", az = var.azs[0], cidr = cidrsubnet(var.cidr, 8, 1) }
     public-b  = { layer = "public", az = var.azs[1], cidr = cidrsubnet(var.cidr, 8, 2) }
@@ -41,12 +45,14 @@ resource "aws_eip" "nat" {
   domain = "vpc"
 }
 
+# EC2 と Lambda から外部への通信に使う。検証費用を抑えるため、両 AZ で 1 台を共有する。
 resource "aws_nat_gateway" "main" {
   allocation_id = aws_eip.nat.id
   subnet_id     = aws_subnet.tier["public-a"].id
   depends_on    = [aws_internet_gateway.main]
 }
 
+# 同じ用途のサブネットでルートテーブルを共有する。DB 用にはデフォルトルートを設けない。
 resource "aws_route_table" "tier" {
   for_each = toset(["public", "private", "db"])
   vpc_id   = aws_vpc.main.id
@@ -59,12 +65,14 @@ resource "aws_route_table_association" "tier" {
   route_table_id = aws_route_table.tier[each.value.layer].id
 }
 
+# public からインターネットへの通信はインターネットゲートウェイに送る。
 resource "aws_route" "internet" {
   route_table_id         = aws_route_table.tier["public"].id
   destination_cidr_block = "0.0.0.0/0"
   gateway_id             = aws_internet_gateway.main.id
 }
 
+# private の EC2 は NAT ゲートウェイ経由でパッケージなどを取得する。
 resource "aws_route" "outbound" {
   route_table_id         = aws_route_table.tier["private"].id
   destination_cidr_block = "0.0.0.0/0"
@@ -72,6 +80,7 @@ resource "aws_route" "outbound" {
 }
 
 output "vpc_id" { value = aws_vpc.main.id }
+# EC2 の起動や DB の初期化に必要な経路とセキュリティグループのルールがそろうまで待つ。
 output "private_ids" {
   value = [for slot in keys(local.slots) : aws_subnet.tier["private-${slot}"].id]
   depends_on = [

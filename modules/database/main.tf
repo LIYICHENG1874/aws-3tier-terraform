@@ -1,3 +1,5 @@
+# 依頼と対応履歴を保存する RDS for MySQL を用意し、Lambda で初期化する。
+
 variable "name" { type = string }
 variable "db_ids" { type = list(string) }
 variable "private_ids" { type = list(string) }
@@ -5,11 +7,14 @@ variable "db_sg" { type = string }
 variable "init_sg" { type = string }
 variable "bundle" { type = string }
 
+# RDS の配置先を、外部へのデフォルトルートがない DB 用サブネットに限定する。
 resource "aws_db_subnet_group" "db" {
   name       = var.name
   subnet_ids = var.db_ids
 }
 
+# 検証費用を抑えるため、RDS はシングル AZ で運用する。
+# 自動バックアップは無効で、削除時にも最終スナップショットを残さない。
 resource "aws_db_instance" "mysql" {
   identifier                  = var.name
   engine                      = "mysql"
@@ -29,7 +34,7 @@ resource "aws_db_instance" "mysql" {
   copy_tags_to_snapshot       = true
 }
 
-# Terraform owns only the container. Secret values are generated inside the VPC.
+# Terraform では保存先だけを作る。パスワードと JWT 署名鍵は初回に Lambda が生成する。
 resource "aws_secretsmanager_secret" "runtime" {
   name_prefix             = "${var.name}-runtime-"
   recovery_window_in_days = 0
@@ -54,6 +59,7 @@ resource "aws_iam_role_policy_attachment" "vpc" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
 }
 
+# Lambda にはマスター認証情報の読み取りと、アプリ用シークレットの読み書きを許可する。
 resource "aws_iam_role_policy" "secrets" {
   role = aws_iam_role.init.id
   policy = jsonencode({
@@ -78,6 +84,7 @@ resource "aws_cloudwatch_log_group" "init" {
   retention_in_days = 7
 }
 
+# VPC 内から非公開の RDS に接続し、テーブルとアプリ用 DB ユーザーを作成する。
 resource "aws_lambda_function" "init" {
   function_name = "${var.name}-init"
   role          = aws_iam_role.init.arn
@@ -108,6 +115,7 @@ resource "aws_lambda_function" "init" {
   depends_on = [aws_iam_role_policy.secrets, aws_iam_role_policy_attachment.vpc, aws_cloudwatch_log_group.init]
 }
 
+# 初期化用 ZIP の更新時や、DB またはアプリ用シークレットの再作成時にも実行する。
 resource "aws_lambda_invocation" "init" {
   function_name = aws_lambda_function.init.function_name
   input         = jsonencode({ task = "initialize" })
@@ -125,6 +133,7 @@ resource "aws_lambda_invocation" "init" {
 }
 
 output "host" { value = aws_db_instance.mysql.address }
+# DB の準備が整う前に EC2 が起動しないよう、初期化の成功を待ってから ARN を渡す。
 output "secret_arn" {
   value      = aws_secretsmanager_secret.runtime.arn
   depends_on = [aws_lambda_invocation.init]
