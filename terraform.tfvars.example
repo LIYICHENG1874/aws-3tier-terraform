@@ -1,6 +1,6 @@
-# Fresh lab only. Do not use the former local state or its db_password.
+# 新しい検証環境用の設定例。旧環境のローカル state と db_password は引き継がない。
 account_id = "123456789012"
 region     = "ap-northeast-1"
 vpc_cidr   = "10.0.0.0/16"
 capacity   = 1
-# jar_sha256 comes from the staged artifact via TF_VAR_jar_sha256.
+# jar_sha256 は scripts/lab.sh が TF_VAR_jar_sha256 経由で渡す。

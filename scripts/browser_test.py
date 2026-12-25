@@ -14,10 +14,12 @@ def sign_in(page, user):
     expect(page.locator('#dashboard')).to_be_visible()
 
 
+# ブラウザで社員の申請から運用担当者の完了操作までを通して確認する。
 def check(page):
     page.goto('http://127.0.0.1:8080/')
     sign_in(page, 'employee')
     expect(page.locator('#reload')).to_be_enabled()
+    # タグのような文字列も入力したとおりに表示されるか、毎回異なる件名で確かめる。
     title = '検証 <b>表示</b> ' + uuid.uuid4().hex
     page.locator('#create').click()
     page.locator('[name=title]').fill(title)
@@ -26,6 +28,7 @@ def check(page):
     expect(page.locator('#detail h2')).to_have_text(title)
     page.locator('#dismiss').click()
     page.locator('#logout').click()
+    # 担当者に切り替えて同じ依頼を検索し、操作後に 3 件の履歴が残るか確認する。
     sign_in(page, 'operator')
     expect(page.locator('#create')).to_be_hidden()
     page.locator('#query').fill(title)
@@ -41,7 +44,7 @@ def check(page):
 
 
 def preview(page):
-    # Isolated CI database only. Never use real request text in review artifacts.
+    # CI の一時 DB に架空の依頼を登録する。保存する画面に実際の依頼内容を含めない。
     def post(path, body, token=None):
         headers = {"Content-Type": "application/json"}
         if token:
@@ -79,6 +82,7 @@ if __name__ == '__main__':
     with sync_playwright() as p:
         chrome = shutil.which('google-chrome') or shutil.which('chromium')
         browser = p.chromium.launch(executable_path=chrome)
+        # PC とスマートフォンの画面幅で同じ操作を試し、横にはみ出さないかも確認する。
         for width in (1366, 390):
             page = browser.new_page(viewport={'width': width, 'height': 900})
             check(page)

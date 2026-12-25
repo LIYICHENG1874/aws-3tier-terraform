@@ -1,6 +1,9 @@
 #!/bin/bash
+# EC2 の初回起動時に実行する。以降、systemd がアプリを起動するときは /opt/opsdesk/start を使う。
 set -euo pipefail
 export AWS_DEFAULT_REGION='${region}'
+
+# 起動直後の一時的な通信失敗に備え、待ち時間を延ばしながら最大 5 回試す。
 retry() {
   for attempt in 1 2 3 4 5; do
     if "$@"; then return 0; fi
@@ -8,18 +11,27 @@ retry() {
   done
   return 1
 }
+
+# Java の実行環境とログ収集ツールを入れ、アプリ専用の OS ユーザーを用意する。
 retry dnf -y install java-17-amazon-corretto-headless jq amazon-cloudwatch-agent logrotate
 id opsdesk >/dev/null 2>&1 || useradd --system --home-dir /opt/opsdesk --shell /sbin/nologin opsdesk
 install -d -m 755 /opt/opsdesk
 cd /opt/opsdesk
+
+# SHA-256 で JAR を指定し、ダウンロード後にも照合する。不一致なら処理を止める。
 retry aws s3 cp 's3://${releases}/releases/${digest}.jar' app.jar --only-show-errors
 echo '${digest}  app.jar' | sha256sum --check -
+
+# RDS の証明書を Java が検証できるように、信頼する CA を登録する。
 retry curl -fsS https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem -o /etc/pki/ca-trust/source/anchors/rds.pem
 update-ca-trust
 
+# systemd が呼び出す起動スクリプトを作る。引用符付きの START でシェル変数の展開を実行時まで遅らせる。
 cat >/opt/opsdesk/start <<'START'
 #!/bin/bash
 set -euo pipefail
+
+# 起動のたびにシークレットを取得し、必要な値を環境変数として Java に渡す。
 credentials=$(aws secretsmanager get-secret-value --secret-id '${secret}' --query SecretString --output text)
 for name in DB_PASSWORD EMPLOYEE_PASSWORD OPERATOR_PASSWORD JWT_SECRET; do
   value=$(jq -er --arg key "$name" '.[$key] | select(type == "string" and length > 0)' <<<"$credentials")
@@ -30,6 +42,7 @@ exec java -Xms96m -Xmx384m -Djavax.net.ssl.trustStore=/etc/pki/java/cacerts -jar
 START
 chmod 755 /opt/opsdesk/start
 
+# 異常終了した Java は systemd が再起動する。EC2 自体の交換は Auto Scaling が担当する。
 cat >/etc/systemd/system/opsdesk.service <<'UNIT'
 [Unit]
 Description=OpsDesk API
@@ -55,6 +68,8 @@ StandardError=inherit
 WantedBy=multi-user.target
 UNIT
 touch /var/log/opsdesk.log
+
+# ローカルのログがディスクを圧迫しないよう、日ごとに切り替えて 3 世代を残す。
 cat >/etc/logrotate.d/opsdesk <<'ROTATE'
 /var/log/opsdesk.log {
     daily
@@ -64,6 +79,8 @@ cat >/etc/logrotate.d/opsdesk <<'ROTATE'
     missingok
 }
 ROTATE
+
+# CloudWatch Logs では、インスタンスごとにアプリの出力を app、初期設定の出力を boot に分ける。
 cat >/opt/opsdesk/agent.json <<'AGENT'
 {
   "logs": {"logs_collected": {"files": {"collect_list": [
@@ -72,6 +89,8 @@ cat >/opt/opsdesk/agent.json <<'AGENT'
   ]}}}
 }
 AGENT
+
+# サービス定義を読み直し、アプリとログ収集を開始する。ここまでに失敗するとログが転送されない場合がある。
 systemctl daemon-reload
 systemctl enable --now opsdesk
 /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl \

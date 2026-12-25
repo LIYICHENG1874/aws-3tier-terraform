@@ -8,6 +8,7 @@ default = dict(ACCOUNT="123456789012", AWS_REGION="ap-northeast-1", CAPACITY="1"
                CONFIRMATION="", OPERATION="plan", EXISTING_DIGEST="")
 
 
+# lab.sh の check は AWS に接続する前に終了する。終了コードで入力が許可されたか判定する。
 def check(success, **args):
     result = subprocess.run(["bash", str(script), "check"], env={**os.environ, **default, **args},
                             capture_output=True)
@@ -15,6 +16,7 @@ def check(success, **args):
         raise SystemExit(f"Input check failed for {args}")
 
 
+# 正しい 3 パターンに加え、確認文の取り違えや台数の指定ミスなどが拒否されるか試す。
 check(True)
 check(True, OPERATION="deploy", CONFIRMATION="DEPLOY opsdesk-lab", CAPACITY="2")
 check(True, OPERATION="destroy", CONFIRMATION="DESTROY opsdesk-lab")

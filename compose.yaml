@@ -1,3 +1,4 @@
+# scripts/local_env.py で .env を用意してから起動する。DB の準備が済むと API が起動する。
 services:
   db:
     image: mysql:8.4
@@ -6,27 +7,33 @@ services:
       MYSQL_USER: portal
       MYSQL_PASSWORD: ${DB_PASSWORD:?run python3 scripts/local_env.py}
       MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    # データはコンテナの外に残す。schema.sql が実行されるのはデータ領域が空の初回だけ。
     volumes:
       - db-data:/var/lib/mysql
       - ./database/schema.sql:/docker-entrypoint-initdb.d/10-schema.sql:ro
+    # アプリ用ユーザーで tickets を読めるか確認する。$$ で Compose による展開を避け、コンテナ内で変数を展開する。
     healthcheck:
       test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h127.0.0.1 -uportal opsdesk -e 'SELECT 1 FROM tickets LIMIT 1'"]
       interval: 5s
       timeout: 3s
       retries: 30
   api:
+    # backend と frontend の両方をコピーできるよう、リポジトリのルートをビルド対象にする。
     build:
       context: .
       dockerfile: backend/Dockerfile
+    # コンテナ間ではサービス名 db が MySQL のホスト名になる。
     environment:
       DB_HOST: db
       DB_PASSWORD: ${DB_PASSWORD}
       JWT_SECRET: ${JWT_SECRET:?missing JWT_SECRET}
       EMPLOYEE_PASSWORD: ${EMPLOYEE_PASSWORD:?missing employee password}
       OPERATOR_PASSWORD: ${OPERATOR_PASSWORD:?missing operator password}
+    # MySQL のプロセスが起動してもテーブル作成中のことがあるため、ヘルスチェックの成功を待つ。
     depends_on:
       db:
         condition: service_healthy
+    # ホストからは localhost の 8080 番でアクセスする。MySQL のポートは公開しない。
     ports: ["127.0.0.1:8080:8080"]
 volumes:
   db-data:

@@ -1,7 +1,9 @@
+# 最初に全体を除外し、ビルドに使うファイルだけを ! で戻す。.env や state は送らない。
 *
 !backend
 !backend/pom.xml
 !backend/src/**
 !frontend
 !frontend/**
+# 手元で作った JAR は使わず、Dockerfile のビルド用ステージで作り直す。
 backend/target/
