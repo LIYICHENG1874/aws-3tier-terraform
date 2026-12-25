@@ -1,0 +1,17 @@
+# Overlay used only by scripts/migration_test.py with a unique project name.
+services:
+  target:
+    extends:
+      file: compose.yaml
+      service: db
+    volumes:
+      - target-data:/var/lib/mysql
+  api:
+    environment:
+      DB_HOST: ${MIGRATION_DB_HOST:?use scripts/migration_test.py}
+    ports: !override
+      - target: 8080
+        host_ip: 127.0.0.1
+        protocol: tcp
+volumes:
+  target-data:

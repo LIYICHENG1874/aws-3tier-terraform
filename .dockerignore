@@ -1,0 +1,7 @@
+*
+!backend
+!backend/pom.xml
+!backend/src/**
+!frontend
+!frontend/**
+backend/target/

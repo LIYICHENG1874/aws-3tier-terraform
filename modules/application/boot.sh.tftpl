@@ -1,0 +1,78 @@
+#!/bin/bash
+set -euo pipefail
+export AWS_DEFAULT_REGION='${region}'
+retry() {
+  for attempt in 1 2 3 4 5; do
+    if "$@"; then return 0; fi
+    sleep $((attempt * 3))
+  done
+  return 1
+}
+retry dnf -y install java-17-amazon-corretto-headless jq amazon-cloudwatch-agent logrotate
+id opsdesk >/dev/null 2>&1 || useradd --system --home-dir /opt/opsdesk --shell /sbin/nologin opsdesk
+install -d -m 755 /opt/opsdesk
+cd /opt/opsdesk
+retry aws s3 cp 's3://${releases}/releases/${digest}.jar' app.jar --only-show-errors
+echo '${digest}  app.jar' | sha256sum --check -
+retry curl -fsS https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem -o /etc/pki/ca-trust/source/anchors/rds.pem
+update-ca-trust
+
+cat >/opt/opsdesk/start <<'START'
+#!/bin/bash
+set -euo pipefail
+credentials=$(aws secretsmanager get-secret-value --secret-id '${secret}' --query SecretString --output text)
+for name in DB_PASSWORD EMPLOYEE_PASSWORD OPERATOR_PASSWORD JWT_SECRET; do
+  value=$(jq -er --arg key "$name" '.[$key] | select(type == "string" and length > 0)' <<<"$credentials")
+  export "$name=$value"
+done
+unset credentials value
+exec java -Xms96m -Xmx384m -Djavax.net.ssl.trustStore=/etc/pki/java/cacerts -jar /opt/opsdesk/app.jar
+START
+chmod 755 /opt/opsdesk/start
+
+cat >/etc/systemd/system/opsdesk.service <<'UNIT'
+[Unit]
+Description=OpsDesk API
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+[Service]
+User=opsdesk
+Environment=AWS_DEFAULT_REGION=${region}
+Environment=DB_HOST=${host}
+Environment=DB_TLS=VERIFY_IDENTITY
+Environment=RELEASE=${digest}
+WorkingDirectory=/opt/opsdesk
+ExecStart=/opt/opsdesk/start
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+StandardOutput=append:/var/log/opsdesk.log
+StandardError=inherit
+[Install]
+WantedBy=multi-user.target
+UNIT
+touch /var/log/opsdesk.log
+cat >/etc/logrotate.d/opsdesk <<'ROTATE'
+/var/log/opsdesk.log {
+    daily
+    rotate 3
+    compress
+    copytruncate
+    missingok
+}
+ROTATE
+cat >/opt/opsdesk/agent.json <<'AGENT'
+{
+  "logs": {"logs_collected": {"files": {"collect_list": [
+    {"file_path":"/var/log/opsdesk.log", "log_group_name":"${logs}", "log_stream_name":"{instance_id}/app"},
+    {"file_path":"/var/log/cloud-init-output.log", "log_group_name":"${logs}", "log_stream_name":"{instance_id}/boot"}
+  ]}}}
+}
+AGENT
+systemctl daemon-reload
+systemctl enable --now opsdesk
+/opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl \
+  -a fetch-config -m ec2 -c file:/opt/opsdesk/agent.json -s
