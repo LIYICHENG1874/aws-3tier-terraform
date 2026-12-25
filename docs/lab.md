@@ -1,10 +1,38 @@
-# AWS 検証環境の使い方
+# AWS 上で試したいことと手順メモ（未実施）
 
-> 東京リージョンの使い捨て検証環境を想定しています。デプロイすると料金が発生します。基本動作だけなら [Docker Compose](../README.md) を使えます。
+ローカルではアプリを再起動して同じ依頼を読み出せました。次は AWS で EC2 を交換したときに、同じ依頼を再取得できるか、利用者への影響がどのくらいあるかを確認したいです。
+
+> 以下は東京リージョンでの検証用にまとめた手順案です。AWS 上での動作は未確認です。リソースを作成すると料金が発生し、削除時に検証用 DB の最終スナップショットは残りません。[手元での動作確認](../README.md)には AWS は不要です。
+
+<details>
+<summary>AWS で試す構成の詳細図</summary>
+
+```mermaid
+flowchart TD
+  Browser["ブラウザ"] -->|HTTPS| CF["CloudFront"]
+  CF -->|OAC| Web["S3 静的サイト"]
+  CF -->|"/api/* ・ VPC Origin"| ALB
+  subgraph VPC["VPC ・ 東京リージョン ・ 2 AZ"]
+    ALB["内部 ALB"] -->|8080| ASG["EC2 Auto Scaling ・ Spring Boot"]
+    ASG -->|3306 TLS| DB["隔離サブネット ・ RDS MySQL"]
+    Init["DB 初期化 Lambda"] -->|3306 TLS| DB
+    ASG -->|外向き通信| NAT["NAT Gateway"]
+    Init --> NAT
+  end
+  NAT --> Secrets["Secrets Manager"]
+  NAT --> Assets["S3 バージョン別 JAR"]
+  ASG -.-> CW["CloudWatch Logs"]
+  ALB -.-> Alarm["CloudWatch Alarms"]
+  Alarm --> SNS["SNS"]
+```
+
+EC2 は既定で 1 台、NAT Gateway は 1 台、RDS は Single-AZ です。検証用の [RDS 設定](../modules/database/main.tf) では自動バックアップを無効にしています。
+
+</details>
 
 ## 事前準備
 
-1. 個人の検証用 AWS アカウントを使用し、予算アラートを設定します。公開されるのは CloudFront のエンドポイントです。認証は検証用の 2 アカウントに限定し、実在の申請や機密情報は入力しないでください。SSO、アクセス元制限、レート制御は本番利用前に別途設計します。
+1. 個人の検証用 AWS アカウントを使用し、予算アラートを設定します。公開されるのは CloudFront のエンドポイントです。認証は検証用の 2 アカウントに限定し、実在の申請や機密情報は入力しないでください。
 2. Terraform 1.13.5、AWS CLI v2、Bash、jq を使います。認証は AWS CLI の一時認証情報で行います。**旧構成の作業ディレクトリ、state、tfvars は再利用しないでください。** 検証用の新しいチェックアウトで次を実行します。
 3. `bootstrap` は状態保存用と JAR 配布用の 2 バケットを管理します。表示された AWS アカウントと plan の内容を確認してから適用します。既存のバケットを取り込まないでください。
 
@@ -53,8 +81,8 @@ secret=$(terraform output -raw runtime_secret_arn)
 )
 ```
 
-1. 上の結果から依頼 ID とリリースを記録します。`capacity=2` で再デプロイし、異なる AZ の 2 台が Healthy になっていることを確認します。
-2. 検証対象の ASG に限り、1 台のインスタンスを異常とマークします。希望台数を減らさず、ASG のアクティビティ、ALB の HealthyHostCount、新しいインスタンスのログとクライアントからの成否を記録します。この操作はインスタンス交換の試験です。プロセス障害を ALB が検出する試験は別に行います。
+1. `capacity=1` の状態で依頼 ID とリリースを記録し、以下の交換試験を行います。その後、同じリリースを `capacity=2` で再デプロイし、異なる AZ の 2 台が Healthy になったら同じ試験を繰り返します。
+2. 交換前から復旧後まで一定間隔で同じ依頼の読み出しを試し、時刻と成否を記録します。検証対象の ASG に限り、1 台のインスタンスを異常とマークします。希望台数を減らさず、ASG のアクティビティ、ALB の HealthyHostCount、新しいインスタンスのログも確認します。この操作はインスタンス交換の試験です。プロセス障害を ALB が検出する試験は別に行います。
 3. 上の括弧内の最後の行を `python3 scripts/smoke.py "$base" --verify 依頼ID` に差し替えて実行します。旧 ID と履歴 3 件を確認します。復旧時間とリクエスト失敗数は実測した値のみ記録します。
 4. 異常時は CloudWatch Logs の `/opsdesk/opsdesk-lab/app` で起動ログとアプリログを確認します。アラームは SNS トピックに送信します。メール通知が必要な場合は購読の追加と承認が別途必要です。
 
