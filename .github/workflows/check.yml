@@ -121,5 +121,7 @@ jobs:
           source .env
           set +a
           python3 scripts/smoke.py http://127.0.0.1:8080
+      - name: Rehearse MySQL migration and verify the API on a fresh database
+        run: python3 scripts/migration_test.py
       - if: always()
         run: docker compose down -v
