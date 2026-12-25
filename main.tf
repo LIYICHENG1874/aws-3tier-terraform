@@ -1,3 +1,5 @@
+# OpsDesk の 5 つのモジュールをつなぎ、サブネット ID や DB の接続先を受け渡す。
+
 locals {
   name     = "opsdesk-lab"
   releases = "opsdesk-releases-${var.account_id}-${var.region}"
@@ -15,6 +17,7 @@ data "aws_ec2_managed_prefix_list" "cloudfront" {
   name = "com.amazonaws.global.cloudfront.origin-facing"
 }
 
+# AMI を指定しない場合は、条件に合う最新の Amazon Linux 2023 を使う。
 data "aws_ami" "al2023" {
   count       = var.ami_id == null ? 1 : 0
   most_recent = true
@@ -25,6 +28,7 @@ data "aws_ami" "al2023" {
   }
 }
 
+# 2 つの AZ に public、private、DB 用のサブネットを 1 つずつ用意する。
 module "network" {
   source               = "./modules/network"
   name                 = local.name
@@ -33,6 +37,7 @@ module "network" {
   cloudfront_prefix_id = data.aws_ec2_managed_prefix_list.cloudfront.id
 }
 
+# RDS は DB 用サブネットに、初期化用 Lambda は EC2 と同じ private サブネットに置く。
 module "database" {
   source      = "./modules/database"
   name        = local.name
@@ -43,6 +48,7 @@ module "database" {
   bundle      = "${path.root}/.build/init.zip"
 }
 
+# EC2 に DB の接続先とシークレットの ARN を渡し、パスワードはアプリの起動時に取得する。
 module "application" {
   source      = "./modules/application"
   name        = local.name
@@ -59,6 +65,7 @@ module "application" {
   db_host     = module.database.host
 }
 
+# CloudFront を共通の入口にして、画面と API を同じドメインで提供する。
 module "edge" {
   source   = "./modules/edge"
   name     = local.name
@@ -67,6 +74,7 @@ module "edge" {
   alb_dns  = module.application.alb_dns
 }
 
+# EC2 の希望台数を、正常なターゲット数を監視するアラームのしきい値にも使う。
 module "monitoring" {
   source    = "./modules/monitoring"
   name      = local.name
