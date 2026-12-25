@@ -1,17 +1,23 @@
-# OpsDesk ｜ AWS 上の社内向けインフラ作業依頼システム
+# OpsDesk ｜ 社内向けインフラ作業依頼システムの AWS 移行検証
 
-社員が EBS の拡張や接続許可を申請し、運用担当者が対応状況を更新する検証用アプリです。**EC2 を入れ替えても同じ依頼を追跡できるか**をテーマに、Terraform でネットワーク、アプリの配布、データの永続化、監視を設計しました。このアプリは依頼の記録と進捗管理のみを行い、AWS リソースは変更しません。
+**移行前に受け付けた依頼を、移行後も同じ番号で開き、誰がいつ対応したかを確認できるか。** 既存システムの AWS 移行を想定し、この問いを検証する個人プロジェクトです。
 
-[PR のテスト結果](https://github.com/LIYICHENG1874/aws-3tier-terraform/pull/1/checks) · [Terraform 構成](main.tf) · [設計の変更点](docs/design-notes.md) · [AWS での検証と削除](docs/lab.md)
+複数拠点の社員が EBS の拡張や接続許可を申請し、運用担当者が対応状況を更新します。業務フローを維持したまま、1 台のサーバーに同居していたアプリと DB を分離する想定です。移行元は Docker Compose で再現し、移行先は Terraform で定義しました。検証用アプリは申請を記録するだけで、AWS リソースは変更しません。
 
-| 項目 | 実装と確認方法 |
-|---|---|
-| 通信制御 | [SG 間の通信](modules/network/security.tf)を送信・受信の両側に展開。MySQL の送信許可漏れを [Terraform テスト](modules/network/tests/traffic.tftest.hcl)で検出 |
-| デプロイ | [GitHub Actions](.github/workflows/lab.yml) から OIDC で認証。JAR の SHA-256 を起動時に照合し、起動テンプレートの版を指定してローリング更新 |
-| 障害対応 | ALB のヘルスチェックを ASG に連携。CloudWatch にインスタンス別のログを集約し、正常台数の不足や 5xx を検知 |
-| データ整合性 | 状態変更と履歴を同じトランザクションで保存。権限違反、順序違反、二重更新、アプリ再起動後の読み出しを [API テスト](scripts/smoke.py)で確認 |
+[要件と設計判断](docs/requirements.md) · [移行と切り戻し](docs/migration.md) · [東京リージョンの費用試算](docs/cost.md) · [PR のテスト結果](https://github.com/LIYICHENG1874/aws-3tier-terraform/pull/1/checks)
 
-## 構成
+| 検証項目 | 移行前の想定 | 移行先の設計と確認方法 |
+|---|---|---|
+| データの引き継ぎ | 同一ホスト上の MySQL | RDS for MySQL を想定。ローカルでは別の MySQL に 3 表を移し、全行・全列と参照関係を照合 |
+| アプリの復旧 | 1 台の故障で受付が停止 | ALB と Auto Scaling で EC2 を交換し、同じ依頼を再取得する[試験を計画](docs/lab.md) |
+| 配布と更新 | サーバーごとに手動で反映 | S3 に保存した JAR の SHA-256 を起動時に照合し、起動テンプレートの版を指定してローリング更新 |
+| 障害の検知 | 利用者からの連絡に依存 | 正常なターゲット数と 5xx を CloudWatch で監視。DB への読み書きは API テストで別途確認 |
+
+> **検証範囲**　PR では MySQL コンテナ間のデータ移行を実行し、Terraform はモックで検証します。AWS へのデプロイ、RDS への移行、復旧時間の計測は未実施です。
+
+[GitHub Actions の実行記録](https://github.com/LIYICHENG1874/aws-3tier-terraform/actions/runs/51713997048/job/159864567241)では、ユーザー 2 件・依頼 1 件・履歴 3 件が一致し、移行後に依頼 ID 1 を再取得し、新規の依頼 ID 2 を完了しました。
+
+## 移行先の AWS 構成
 
 ```mermaid
 flowchart TD
@@ -32,13 +38,29 @@ flowchart TD
   Alarm --> SNS["SNS"]
 ```
 
-- CloudFront の標準ドメインで HTTPS を終端し、VPC 内は HTTP を使用します。API はキャッシュせず、認証ヘッダーを転送します。内部 ALB と EC2 はプライベートサブネットに配置します。
+- CloudFront の標準ドメインで HTTPS を終端し、CloudFront から ALB、ALB から EC2 までは HTTP、EC2 から RDS までは TLS を使用します。API はキャッシュせず、認証ヘッダーを転送します。内部 ALB と EC2 はプライベートサブネットに配置します。
 - デフォルトは EC2 1 台です。2 台での切り替え試験も選べます。NAT は 1 台、RDS は Single-AZ で、システム全体の AZ 障害耐性は検証範囲外です。
-- PR では AWS の認証情報を使いません。Terraform はモックで検証します。**実際の AWS 環境での構築、復旧時間、障害中のリクエスト成功率は未検証**です。
+- 検証用 RDS の自動バックアップは無効です。本番化の前提と復旧目標は[要件](docs/requirements.md)にまとめています。
 
-## 手元で試す
+## 移行を手元で検証する
 
-Python 3 と Docker Compose v2 を使い、リポジトリのルートで次を実行します。AWS アカウントは不要です。
+Python 3 と Docker Compose v2.24.4 以降を使います。AWS 認証情報、既存の `.env`、ホスト側の MySQL は不要です。
+
+```sh
+python3 scripts/migration_test.py
+```
+
+Windows では `py scripts/migration_test.py` でも実行できます。初回はイメージの取得と Java のビルドに時間がかかります。
+
+1. 使い捨ての環境で社員が 1 件を申請し、運用担当者が完了まで進めます。
+2. API を停止し、データだけを空の移行先へ取り込みます。ユーザー、依頼、履歴を照合します。
+3. 移行元 DB を停止し、移行先で旧 ID と履歴 3 件を読み出します。新しい依頼も 1 件完了できれば `PASS migration` が表示されます。
+
+[移行テスト](scripts/migration_test.py)は専用の Compose プロジェクトを作り、終了時にそのコンテナとボリュームを削除します。通常の開発環境とは別に実行できます。
+
+## 画面を手元で試す
+
+移行テストとは独立した通常の開発環境です。リポジトリのルートで実行します。すでに `.env` がある場合は 2 行目から始めます。
 
 ```sh
 python3 scripts/local_env.py
@@ -59,6 +81,9 @@ Windows では `python3` の代わりに `py` も利用できます。[ローカ
 
 | 内容 | ファイル |
 |---|---|
+| 通信制御 | [セキュリティグループ](modules/network/security.tf) · [送受信ルールのテスト](modules/network/tests/traffic.tftest.hcl) |
+| 権限・状態遷移・二重更新 | [API テスト](scripts/smoke.py) · [設計の変更点](docs/design-notes.md) |
+| AWS での手動デプロイ | [構成](main.tf) · [OIDC を使うワークフロー](.github/workflows/lab.yml) · [起動・検証・削除の手順](docs/lab.md) |
 | PR 検証と画面テスト | [Check](.github/workflows/check.yml) · [Playwright](scripts/browser_test.py) |
 | ネットワーク、データ、アプリ、配信、監視 | [5 つの Terraform モジュール](modules) |
 | アプリの起動とログ収集 | [EC2 起動スクリプト](modules/application/boot.sh.tftpl) |
