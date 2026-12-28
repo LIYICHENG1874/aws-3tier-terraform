@@ -8,21 +8,7 @@
 
 ## 画面を開いてから依頼を保存するまで
 
-```mermaid
-flowchart TD
-  Browser["ブラウザ"] -->|HTTPS| CF["CloudFront"]
-  CF -->|画面の取得| S3["S3（HTML・CSS・JS）"]
-  CF -->|"申請 API・HTTP 80"| ALB
-  subgraph VPC["VPC（10.0.0.0/16）"]
-    subgraph Private["プライベートサブネット（2 AZ）"]
-      ALB["内部 ALB"] -->|HTTP 8080| EC2["EC2（Spring Boot）"]
-    end
-    subgraph Isolated["DB 用サブネット（2 AZ）"]
-      DB["RDS for MySQL"]
-    end
-    EC2 -->|MySQL 3306| DB
-  end
-```
+![OpsDesk の AWS 構成図。CloudFront が静的ファイルを S3 から取得し、申請 API を内部 ALB に転送。2 つの AZ にまたがる構成で、EC2 は 1 台、RDS for MySQL は Single-AZ。](docs/architecture.drawio.svg)
 
 ### サブネットの構成
 
