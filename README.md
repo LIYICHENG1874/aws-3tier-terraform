@@ -32,6 +32,8 @@ flowchart TD
 | Private | ALB、EC2 | 10.0.11.0/24 | 10.0.12.0/24 | NAT Gateway |
 | DB | RDS（1 台） | 10.0.21.0/24 | 10.0.22.0/24 | なし |
 
+申請と履歴は RDS に保存するため、EC2 を入れ替えてもデータは残る構成です。ALB、EC2、RDS の間は[必要なポートだけ](modules/network/security.tf)を許可しています。各モジュールは [main.tf](main.tf) からたどれます。
+
 ## 実際に試したこと
 
 | 確かめたいこと | 確認方法と結果 |
