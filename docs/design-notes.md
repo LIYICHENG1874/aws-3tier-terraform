@@ -1,6 +1,6 @@
 # AWS 構成を考えたときのメモ
 
-[README](../README.md) · [Terraform の入口](../main.tf) · [旧構成図](legacy/architecture.png)
+[README](../README.md) · [Terraform の入口](../main.tf) · [構成図とサブネット一覧](architecture.svg) · [旧構成図](legacy/architecture.png)
 
 ## 静的ページから申請画面に変えると何が違うか
 
@@ -21,6 +21,18 @@ ALB のヘルスチェックでは、[`/api/health`](../backend/src/main/java/jp
 一方、利用者が依頼を出せるかは、ログイン、登録、再取得まで試さないと分かりません。[API テスト](../scripts/smoke.py)でこの流れを確認できます。AWS 上での [CloudWatch アラーム](../modules/monitoring/main.tf)の発報と EC2 の交換は未検証です。
 
 ## セキュリティグループの定義をまとめた理由
+
+矢印は接続を開始する向き、括弧内は [security.tf](../modules/network/security.tf) のセキュリティグループのキーです。
+
+```mermaid
+flowchart LR
+  CF["CloudFront"] -->|TCP 80| ALB["内部 ALB（alb）"]
+  ALB -->|TCP 8080| App["EC2（app）"]
+  App -->|TCP 3306| DB["RDS（db）"]
+  Init["初期化用 Lambda（init）"] -->|TCP 3306| DB
+```
+
+ALB の受信ルールでは、送信元に CloudFront のマネージドプレフィックスリストを指定します。RDS の 3306 番ポートへの接続は、アプリ用の `app` と DB 初期化用の `init` からのみ許可します。
 
 以前の構成では、EC2 から RDS への送信ルールが不足していました。片方だけの設定漏れを防ぐため、1 つの定義から両方のルールを作る形に変更しました。
 

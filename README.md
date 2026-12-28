@@ -8,20 +8,17 @@
 
 ## 画面を開いてから依頼を保存するまで
 
-```mermaid
-flowchart TD
-  Browser["ブラウザ"] -->|HTTPS| CF["CloudFront"]
-  CF -->|画面の取得| S3["S3（HTML・CSS・JS）"]
-  CF -->|申請 API| ALB["内部 ALB"]
-  ALB -->|HTTP 8080| EC2["EC2（Spring Boot）"]
-  EC2 -->|MySQL 3306| DB["RDS for MySQL"]
-```
+![OpsDesk のリクエスト経路と VPC（10.0.0.0/16）内の 2 AZ・6 サブネットの構成](docs/architecture.svg)
 
 画面は S3 から配信し、申請は EC2 上の API で処理します。依頼と履歴は RDS に保存する構成にして、アプリを入れ替えてもデータを引き継げるようにしました。[main.tf](main.tf) から各モジュールをたどれます。
 
-### 通信の設定
+### サブネットと通信の設定
 
-ALB、EC2、RDS の間は、必要なポートだけを許可しています。[通信元・宛先・ポート](modules/network/security.tf)を 1 か所で定義し、送信と受信の両方のルールを作成します。
+図は [Terraform の既定値](variables.tf)を使った構成です。AZ 1・AZ 2 は、利用可能な AZ を名前順に並べた先頭の 2 つです。各 AZ に [3 種類のサブネット](modules/network/main.tf)を作り、同じ用途のサブネットでルートテーブルを共有します。
+
+検証費用を抑えるため、`private-a` と `private-b` は外部への通信に `public-a` の NAT ゲートウェイを共用します。DB 用のサブネットにはデフォルトルートを設定しません。
+
+ALB、EC2、RDS の間は、必要なポートだけを許可しています。[通信元・宛先・ポート](modules/network/security.tf)を 1 か所で定義し、送信と受信の両方のルールを作成します。[セキュリティグループ間の通信図](docs/design-notes.md#セキュリティグループの定義をまとめた理由)には、DB 初期化時の通信も示しています。
 
 ## 実際に試したこと
 
