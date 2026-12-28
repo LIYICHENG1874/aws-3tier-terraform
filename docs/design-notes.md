@@ -1,6 +1,6 @@
 # AWS 構成を考えたときのメモ
 
-[README](../README.md) · [Terraform の入口](../main.tf) · [構成図とサブネット一覧](architecture.svg) · [旧構成図](legacy/architecture.png)
+[README](../README.md) · [Terraform の入口](../main.tf) · [旧構成図](legacy/architecture.png)
 
 ## 静的ページから申請画面に変えると何が違うか
 
@@ -13,6 +13,14 @@
 | 依頼の保存 | EC2 から [RDS](../modules/database/main.tf) に TCP 3306 で接続。DB 用サブネットにはインターネット向けのルートを設定しない |
 
 ブラウザから CloudFront までは HTTPS、CloudFront から ALB、ALB から EC2 までは HTTP、EC2 から RDS までは TLS を使う想定です。CloudFront の入口は公開されるため、検証には架空のデータだけを使います。
+
+## サブネットと外部通信
+
+[README の表](../README.md#サブネットの構成)は [Terraform の既定値](../variables.tf)を使った例です。[main.tf](../main.tf) で利用可能な標準 AZ を名前順に並べ、先頭の 2 つを AZ 1、AZ 2 としています。
+
+[ルートテーブル](../modules/network/main.tf)は用途別に 3 つ用意し、同じ用途のサブネットで共有します。EC2 と DB 初期化用 Lambda が Secrets Manager に接続するときは、どちらの AZ からも `public-a` の NAT Gateway を経由し、Internet Gateway に出ます。CloudFront から内部 ALB へのリクエストは NAT Gateway を通りません。
+
+DB 用サブネットにはデフォルトルートがなくても、VPC 内のローカルルートで EC2 と Lambda から RDS に接続できます。
 
 ## どこまで正常なら「動いている」と言えるか
 
