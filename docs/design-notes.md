@@ -14,6 +14,14 @@
 
 ブラウザから CloudFront までは HTTPS、CloudFront から ALB、ALB から EC2 までは HTTP、EC2 から RDS までは TLS を使う想定です。CloudFront の入口は公開されるため、検証には架空のデータだけを使います。
 
+## サブネットと外部通信
+
+[README の表](../README.md#サブネットの構成)は [Terraform の既定値](../variables.tf)を使った例です。[main.tf](../main.tf) で利用可能な標準 AZ を名前順に並べ、先頭の 2 つを AZ 1、AZ 2 としています。
+
+[ルートテーブル](../modules/network/main.tf)は用途別に 3 つ用意し、同じ用途のサブネットで共有します。EC2 と DB 初期化用 Lambda が Secrets Manager に接続するときは、どちらの AZ からも `public-a` の NAT Gateway を経由し、Internet Gateway に出ます。CloudFront から内部 ALB へのリクエストは NAT Gateway を通りません。
+
+DB 用サブネットにはデフォルトルートがなくても、VPC 内のローカルルートで EC2 と Lambda から RDS に接続できます。
+
 ## どこまで正常なら「動いている」と言えるか
 
 ALB のヘルスチェックでは、[`/api/health`](../backend/src/main/java/jp/opsdesk/Accounts.java) で Java アプリが応答するかだけを確認します。ここで共有 DB への接続まで確認すると、DB に障害が起きたときに全台が異常と判定され、EC2 の交換を繰り返すおそれがあるためです。
@@ -21,6 +29,18 @@ ALB のヘルスチェックでは、[`/api/health`](../backend/src/main/java/jp
 一方、利用者が依頼を出せるかは、ログイン、登録、再取得まで試さないと分かりません。[API テスト](../scripts/smoke.py)でこの流れを確認できます。AWS 上での [CloudWatch アラーム](../modules/monitoring/main.tf)の発報と EC2 の交換は未検証です。
 
 ## セキュリティグループの定義をまとめた理由
+
+矢印は接続を開始する向き、括弧内は [security.tf](../modules/network/security.tf) のセキュリティグループのキーです。
+
+```mermaid
+flowchart LR
+  CF["CloudFront"] -->|TCP 80| ALB["内部 ALB（alb）"]
+  ALB -->|TCP 8080| App["EC2（app）"]
+  App -->|TCP 3306| DB["RDS（db）"]
+  Init["初期化用 Lambda（init）"] -->|TCP 3306| DB
+```
+
+ALB の受信ルールでは、送信元に CloudFront のマネージドプレフィックスリストを指定します。RDS の 3306 番ポートへの接続は、アプリ用の `app` と DB 初期化用の `init` からのみ許可します。
 
 以前の構成では、EC2 から RDS への送信ルールが不足していました。片方だけの設定漏れを防ぐため、1 つの定義から両方のルールを作る形に変更しました。
 

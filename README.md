@@ -8,20 +8,17 @@
 
 ## 画面を開いてから依頼を保存するまで
 
-```mermaid
-flowchart TD
-  Browser["ブラウザ"] -->|HTTPS| CF["CloudFront"]
-  CF -->|画面の取得| S3["S3（HTML・CSS・JS）"]
-  CF -->|申請 API| ALB["内部 ALB"]
-  ALB -->|HTTP 8080| EC2["EC2（Spring Boot）"]
-  EC2 -->|MySQL 3306| DB["RDS for MySQL"]
-```
+![OpsDesk の AWS 構成図。CloudFront が静的ファイルを S3 から取得し、申請 API を内部 ALB に転送。2 つの AZ にまたがる構成で、EC2 は 1 台、RDS for MySQL は Single-AZ。](docs/architecture.drawio.svg)
 
-画面は S3 から配信し、申請は EC2 上の API で処理します。依頼と履歴は RDS に保存する構成にして、アプリを入れ替えてもデータを引き継げるようにしました。[main.tf](main.tf) から各モジュールをたどれます。
+### サブネットの構成
 
-### 通信の設定
+| 用途 | 配置するもの | AZ 1 | AZ 2 | デフォルトルート |
+|---|---|---|---|---|
+| Public | NAT Gateway（AZ 1 のみ） | 10.0.1.0/24 | 10.0.2.0/24 | Internet Gateway |
+| Private | ALB、EC2 | 10.0.11.0/24 | 10.0.12.0/24 | NAT Gateway |
+| DB | RDS（1 台） | 10.0.21.0/24 | 10.0.22.0/24 | なし |
 
-ALB、EC2、RDS の間は、必要なポートだけを許可しています。[通信元・宛先・ポート](modules/network/security.tf)を 1 か所で定義し、送信と受信の両方のルールを作成します。
+申請と履歴は RDS に保存するため、EC2 を入れ替えてもデータは残る構成です。ALB、EC2、RDS の間は[必要なポートだけ](modules/network/security.tf)を許可しています。各モジュールは [main.tf](main.tf) からたどれます。
 
 ## 実際に試したこと
 
