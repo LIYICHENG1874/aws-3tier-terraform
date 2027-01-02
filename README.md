@@ -4,8 +4,6 @@
 
 たとえば、社員が「開発サーバーの EBS を 20 GiB から 40 GiB に拡張したい」と申請し、運用担当者が対応状況を更新します。OpsDesk で扱うのは依頼と履歴で、実際の EBS 容量は変わりません。
 
-**個人検証の範囲**　アプリの動作は Docker Compose と GitHub Actions で確認し、Terraform はモックでテストしました。AWS 上での構築と疎通確認は未実施です。
-
 ## 画面を開いてから依頼を保存するまで
 
 ```mermaid
@@ -22,6 +20,16 @@ flowchart TD
 ### 通信の設定
 
 ALB、EC2、RDS の間は、必要なポートだけを許可しています。[通信元・宛先・ポート](modules/network/security.tf)を 1 か所で定義し、送信と受信の両方のルールを作成します。
+
+## EC2 の交換中に API は応答するか
+
+Auto Scaling で EC2 を 1 台ずつ交換し、CloudFront 経由で `/api/health` を約 5 秒おきに確認しました。
+
+1 台構成では 15 回続けてエラーが返り、最初の失敗から次の正常応答まで **78 秒**かかりました。異なる AZ に 1 台ずつ配置した場合は、交換中も残りの 1 台が応答し、56 回の確認ですべて HTTP 200 が返りました。
+
+![EC2 交換時の HTTP 応答](docs/images/availability-comparison.png)
+
+どちらの構成でも、交換後に同じ依頼と履歴 3 件を読み出せました。
 
 ## 実際に試したこと
 
@@ -52,11 +60,7 @@ docker compose up --build -d
 
 終了時は `docker compose down` を実行します。次回も同じデータを使う場合は、DB のボリュームと `.env` を残してください。
 
-## 次に試したいこと
-
-AWS で EC2 を交換した後も、同じ依頼を読み出せるかを確認したいです。EC2 が 1 台の場合と 2 台の場合で、交換中に依頼を開けない時間がどれくらい変わるかも比較する予定です。
-
-[アプリの仕様](docs/requirements.md) · [AWS での検証手順案と注意点](docs/lab.md)
+[アプリの仕様](docs/requirements.md) · [AWS での検証手順と注意点](docs/lab.md)
 
 ## 生成 AI の利用
 
