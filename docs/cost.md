@@ -23,6 +23,6 @@ EC2 の希望台数は既定で 1 台、RDS は Single-AZ です。サブネッ�
 
 ## 検証の進め方
 
-申請や履歴の確認、[DB の入れ替え](migration.md) は Docker で繰り返せます。AWS は EC2 から RDS への疎通やインスタンス交換を試すときだけ使う予定です。EC2 を止めても NAT Gateway などは残るので、終了後は削除対象と残ったリソースを確認します。
+申請や履歴の確認、[DB の入れ替え](migration.md) は Docker で繰り返せます。[交換試験の結果](../README.md)では、同じ環境で EC2 を 1 台から 2 台に増やし、試験後に両方とも削除しました。EC2 を止めても NAT Gateway などは残るので、終了後は削除対象と残ったリソースを確認します。
 
 参考にした単価は [EC2](https://dev.classmethod.jp/en/articles/ec2-t8i-tokyo-launch/) と [NAT Gateway](https://www.issoh.co.jp/column/details/3105/) の東京リージョンの例です。実行前に [AWS Pricing Calculator](https://calculator.aws/) で利用時間に合わせて再計算します。
